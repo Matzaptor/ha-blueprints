@@ -1,0 +1,178 @@
+blueprint:
+  name: Distance to a place
+  description: Lets an LLM conversation agent answer "how far is it?", from where the person asking is
+    or between any two places. Straight-line distance, no external service. Expose the script to Assist.
+  domain: script
+  author: Matzaptor
+  source_url: https://github.com/Matzaptor/ha-blueprints/blob/main/distance_to_place/distance_to_place.yaml
+alias: Distance to a place
+icon: mdi:map-marker-distance
+mode: parallel
+description: >-
+  Distance between two places. Use it when the user asks how far something is, e.g. "how far is the
+  Firenze Sud exit?" or "how far is Rome from Florence?". Without origin it measures from where the
+  person asking is. If they name a starting point, always pass it as origin, "home" included ("how
+  far is Florence from home?" -> origin "home"), because they may not be there; otherwise omit origin. Always
+  pass the coordinates of towns, motorway exits and addresses, for both destination and origin (for an exit, those of the
+  town it is named after); for the user's own places (home, work...) pass only the name. They may be
+  driving: answer in their language with one short sentence, "<destination> is <km> km from you".
+  Never add "about", "roughly", "circa" or "as the crow flies". If measured_from is not "current
+  position", name that place instead of "you". If position_is_old is true, add that the position is
+  not up to date and how old it is.
+fields:
+  destination:
+    name: Destination
+    description: Town, motorway exit, address or one of the user's places
+    example: Firenze Sud
+    required: true
+    selector:
+      text:
+  destination_latitude:
+    name: Destination latitude
+    description: Decimal degrees. Always pass it unless the destination is one of the user's places.
+    required: false
+    selector:
+      number:
+        min: -90
+        max: 90
+        step: any
+        mode: box
+  destination_longitude:
+    name: Destination longitude
+    description: Decimal degrees. Always pass it unless the destination is one of the user's places.
+    required: false
+    selector:
+      number:
+        min: -180
+        max: 180
+        step: any
+        mode: box
+  origin:
+    name: Origin
+    description: Only if the user says where to measure from. Omit it to use where they are.
+    required: false
+    selector:
+      text:
+  origin_latitude:
+    name: Origin latitude
+    description: Decimal degrees. Always pass it with an origin that is not one of the user's places.
+    required: false
+    selector:
+      number:
+        min: -90
+        max: 90
+        step: any
+        mode: box
+  origin_longitude:
+    name: Origin longitude
+    description: Decimal degrees. Always pass it with an origin that is not one of the user's places.
+    required: false
+    selector:
+      number:
+        min: -180
+        max: 180
+        step: any
+        mode: box
+sequence:
+  - alias: Find who is asking
+    variables:
+      asker: >-
+        {% set found = states.person
+             | selectattr('attributes.user_id', 'defined')
+             | selectattr('attributes.user_id', 'eq', context.user_id)
+             | list if context.user_id else [] %}
+        {{ found[0].entity_id if found else none }}
+  - alias: Locate the destination and the requested origin
+    variables:
+      asked_at: "{{ now().isoformat() }}"
+      has_origin: "{{ origin is defined and origin is not none and origin | trim != '' }}"
+      target: >-
+        {% set wanted = destination | lower | trim %}
+        {% set ns = namespace(zone='zone.home' if wanted == 'home' else none) %}
+        {% for z in states.zone if z.name | lower == wanted %}{% set ns.zone = z.entity_id %}{% endfor %}
+        {% if ns.zone %}{{ [state_attr(ns.zone, 'latitude'), state_attr(ns.zone, 'longitude')] }}
+        {% elif destination_latitude is defined and destination_longitude is defined %}{{ [destination_latitude, destination_longitude] }}
+        {% else %}{{ none }}{% endif %}
+      requested: >-
+        {% set wanted = origin | default('', true) | lower | trim %}
+        {% set ns = namespace(zone='zone.home' if wanted == 'home' else none) %}
+        {% for z in states.zone if z.name | lower == wanted %}{% set ns.zone = z.entity_id %}{% endfor %}
+        {% if ns.zone %}{{ [state_attr(ns.zone, 'latitude'), state_attr(ns.zone, 'longitude')] }}
+        {% elif wanted and origin_latitude is defined and origin_longitude is defined %}{{ [origin_latitude, origin_longitude] }}
+        {% else %}{{ none }}{% endif %}
+  - alias: Stop if a place cannot be located
+    if:
+      - condition: template
+        value_template: "{{ not target or (has_origin and not requested) }}"
+    then:
+      - variables:
+          result:
+            error: >-
+              Unknown place: {{ destination if not target else origin }}. Pass its coordinates, or
+              use one of the user's places.
+            user_places: "{{ states.zone | map(attribute='name') | list }}"
+      - stop: Unknown place
+        response_variable: result
+  - alias: Ask the phone of who is asking for a fresh position
+    if:
+      - condition: template
+        value_template: >-
+          {{ not has_origin and asker is not none
+             and state_attr(asker, 'source') in integration_entities('mobile_app') }}
+    then:
+      - alias: Request the update
+        action: >-
+          notify.mobile_app_{{
+          config_entry_attr(config_entry_id(state_attr(asker, 'source')), 'title') | slugify }}
+        data:
+          message: request_location_update
+        continue_on_error: true
+      - alias: Wait for the phone to report, up to 8 seconds
+        repeat:
+          sequence:
+            - delay:
+                seconds: 1
+          until:
+            - condition: template
+              value_template: >-
+                {{ repeat.index >= 8
+                   or states[state_attr(asker, 'source')].last_reported > as_datetime(asked_at) }}
+  - alias: Choose where to measure from
+    variables:
+      start: >-
+        {% if has_origin %}{{ {'point': requested, 'from': origin} }}
+        {% elif asker and state_attr(asker, 'latitude') is not none %}
+          {{ {'point': [state_attr(asker, 'latitude'), state_attr(asker, 'longitude')], 'from': 'current position'} }}
+        {% else %}
+          {% set place = states(asker) | lower if asker else '' %}
+          {% set ns = namespace(zone='zone.home') %}
+          {% for z in states.zone if z.name | lower == place %}{% set ns.zone = z.entity_id %}{% endfor %}
+          {% if state_attr(ns.zone, 'latitude') is not none %}
+            {{ {'point': [state_attr(ns.zone, 'latitude'), state_attr(ns.zone, 'longitude')], 'from': state_attr(ns.zone, 'friendly_name')} }}
+          {% else %}{{ none }}{% endif %}
+        {% endif %}
+  - alias: Stop if there is nowhere to measure from
+    if:
+      - condition: template
+        value_template: "{{ not start }}"
+    then:
+      - variables:
+          result:
+            error: No position is known. Ask the user where to measure from and pass it as origin.
+      - stop: No origin
+        response_variable: result
+  - alias: Compute the distance
+    variables:
+      age: >-
+        {% set tracker = state_attr(asker, 'source') if asker else none %}
+        {{ (now() - states[tracker].last_reported).total_seconds() | round
+           if tracker and states[tracker] and start.from == 'current position' else none }}
+      result: >-
+        {{ {'destination': destination,
+            'km': distance(start.point[0], start.point[1], target[0], target[1]) | round | int,
+            'measured_from': start.from,
+            'position_is_old': age is not none and age > 60,
+            'position_age_seconds': age} }}
+  - alias: Return the answer
+    stop: Done
+    response_variable: result
