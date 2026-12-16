@@ -1,0 +1,29 @@
+name: Bug report
+description: A blueprint does not behave as described
+labels: [bug]
+body:
+  - type: input
+    attributes:
+      label: Blueprint
+      placeholder: Weather by city
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Home Assistant version
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Conversation agent
+      description: Integration and model, if the problem shows up through Assist.
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Script trace or logs
+      description: Remove tokens, host names and personal data first.
+      render: text

@@ -1,0 +1,13 @@
+name: Feature request
+description: Suggest a new blueprint or an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What would you like to ask your assistant?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Anything else
+      description: Data sources, alternatives you have tried.

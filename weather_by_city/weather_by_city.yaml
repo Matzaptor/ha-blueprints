@@ -1,0 +1,123 @@
+blueprint:
+  name: Weather by city
+  description: Lets an LLM conversation agent answer weather questions about any city, using Open-Meteo
+    (free for non-commercial use, no API key). Needs two rest_command entries, see the README. Expose
+    the script to Assist.
+  domain: script
+  author: Matzaptor
+  source_url: https://github.com/Matzaptor/ha-blueprints/blob/main/weather_by_city/weather_by_city.yaml
+  input:
+    place_language:
+      name: Language of city names
+      description: Language code in which you say city names. With "it", both "Londra" and "London" are
+        found; with "en", "Londra" is not London.
+      default: en
+      selector:
+        text: null
+alias: Weather by city
+icon: mdi:weather-partly-cloudy
+mode: parallel
+description: Get current weather, a 7-day daily forecast and the hourly forecast for a specific day, for
+  any city in the world. Use this for any weather or temperature question about a city (not for readings
+  from sensors at home). For questions about a specific day or hour (e.g. tomorrow morning) pass the date in
+  YYYY-MM-DD format.
+fields:
+  city:
+    name: City
+    description: City name, e.g. "Rome" or "Tokyo"
+    example: Rome
+    required: true
+    selector:
+      text: null
+  date:
+    name: Date
+    description: Day for the hourly forecast, YYYY-MM-DD, in the city's local date. Optional, defaults
+      to today. Max 6 days ahead.
+    example: '2026-12-10'
+    required: false
+    selector:
+      text: null
+sequence:
+- action: rest_command.openmeteo_geocode
+  data:
+    city: '{{ city }}'
+    language: !input 'place_language'
+  response_variable: geo
+  alias: Find the coordinates of the city
+- if:
+  - condition: template
+    value_template: "{{ geo.content.results is not defined\n   or geo.content.results | length == 0 }}"
+  then:
+  - variables:
+      not_found:
+        error: City not found
+  - stop: City not found
+    response_variable: not_found
+  alias: Stop if the city does not exist
+- variables:
+    place: '{{ geo.content.results[0] }}'
+  alias: Keep the best match
+- action: rest_command.openmeteo_forecast
+  data:
+    lat: '{{ place.latitude }}'
+    lon: '{{ place.longitude }}'
+  response_variable: wx
+  alias: Get the forecast for those coordinates
+- variables:
+    target_date: '{{ (date | string) if (date is defined and date) else wx.content.current.time[:10] }}'
+    codes:
+      '0': clear sky
+      '1': mainly clear
+      '2': partly cloudy
+      '3': overcast
+      '45': fog
+      '48': rime fog
+      '51': light drizzle
+      '53': drizzle
+      '55': heavy drizzle
+      '56': light freezing drizzle
+      '57': freezing drizzle
+      '61': light rain
+      '63': rain
+      '65': heavy rain
+      '66': light freezing rain
+      '67': heavy freezing rain
+      '71': light snow
+      '73': snow
+      '75': heavy snow
+      '77': snow grains
+      '80': light rain showers
+      '81': rain showers
+      '82': violent rain showers
+      '85': snow showers
+      '86': heavy snow showers
+      '95': thunderstorm
+      '96': thunderstorm with hail
+      '99': thunderstorm with heavy hail
+  alias: Set the hourly forecast day and the weather code texts
+- variables:
+    result:
+      city: '{{ place.name }}'
+      region: '{{ place.admin1 | default('''') }}'
+      country: '{{ place.country | default('''') }}'
+      local_time: '{{ wx.content.current.time }}'
+      temperature_c: '{{ wx.content.current.temperature_2m }}'
+      feels_like_c: '{{ wx.content.current.apparent_temperature }}'
+      humidity_pct: '{{ wx.content.current.relative_humidity_2m }}'
+      wind_kmh: '{{ wx.content.current.wind_speed_10m }}'
+      conditions: '{{ codes.get(wx.content.current.weather_code | string, ''unknown'') }}'
+      daily_forecast: "{% set d = wx.content.daily %} {% set ns = namespace(out=[]) %} {% for i in range(d.time\
+        \ | length) %} {% set ns.out = ns.out + [{\n  'date': d.time[i],\n  'min_c': d.temperature_2m_min[i],\n\
+        \  'max_c': d.temperature_2m_max[i],\n  'rain_probability_pct': d.precipitation_probability_max[i],\n\
+        \  'conditions': codes.get(d.weather_code[i] | string, 'unknown')\n}] %} {% endfor %} {{ ns.out\
+        \ }}"
+      hourly_date: '{{ target_date }}'
+      hourly_forecast: "{% set h = wx.content.hourly %} {% set ns = namespace(out=[]) %} {% for i in range(h.time\
+        \ | length) %} {% if h.time[i][:10] == (target_date | string) %} {% set ns.out = ns.out + [{\n\
+        \  'hour': h.time[i][11:16],\n  'temperature_c': h.temperature_2m[i],\n  'rain_probability_pct':\
+        \ h.precipitation_probability[i],\n  'conditions': codes.get(h.weather_code[i] | string, 'unknown')\n\
+        }] %} {% endif %} {% endfor %} {{ ns.out }}"
+  alias: Build a compact answer for the assistant
+- stop: Done
+  response_variable: result
+  alias: Return the answer

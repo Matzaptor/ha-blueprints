@@ -1,0 +1,10 @@
+# Add these two entries under `rest_command:` in your Home Assistant configuration.
+openmeteo_geocode:
+  url: "https://geocoding-api.open-meteo.com/v1/search?name={{ city | urlencode }}&count=1&language={{ language | default('en') }}&format=json"
+  method: get
+  timeout: 15
+
+openmeteo_forecast:
+  url: "https://api.open-meteo.com/v1/forecast?latitude={{ lat }}&longitude={{ lon }}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&hourly=temperature_2m,precipitation_probability,weather_code&forecast_days=7&timezone=auto"
+  method: get
+  timeout: 15
