@@ -1,0 +1,35 @@
+blueprint:
+  name: List batteries
+  description: Lets an LLM conversation agent answer questions about battery levels. Phones and other
+    companion app devices are left out. Expose the script to Assist.
+  domain: script
+  author: Matzaptor
+  source_url: https://github.com/Matzaptor/ha-blueprints/blob/main/list_batteries/list_batteries.yaml
+alias: List batteries
+icon: mdi:battery-alert
+mode: single
+description: >-
+  Returns every battery sensor in the house (phones from the companion app excluded) with its
+  percentage, sorted from lowest to highest. Call it only when the user asks about battery levels or
+  which devices need new batteries.
+sequence:
+  - alias: Collect the battery sensors, lowest first
+    variables:
+      batteries: >-
+        {% set mobile = integration_entities('mobile_app') %}
+        {% set ns = namespace(items=[]) %}
+        {% for s in states.sensor
+           if s.attributes.device_class == 'battery'
+           and s.entity_id not in mobile
+           and s.state | is_number %}
+          {% set ns.items = ns.items + [{'name': s.name, 'percent': s.state | float}] %}
+        {% endfor %}
+        {{ ns.items | sort(attribute='percent') }}
+  - alias: Build the answer
+    variables:
+      result:
+        count: "{{ batteries | count }}"
+        batteries: "{{ batteries }}"
+  - alias: Return the answer
+    stop: Batteries listed
+    response_variable: result

@@ -10,6 +10,8 @@ Home Assistant blueprints that give an LLM conversation agent new abilities thro
 | Blueprint | What it does | Install |
 |---|---|---|
 | [Weather by city](weather_by_city/) | Current weather and forecast for any city in the world | [Instructions](weather_by_city/README.md#install) |
+| [Distance to a place](distance_to_place/) | How far a place is from you, or between two places | [Instructions](distance_to_place/README.md#install) |
+| [List batteries](list_batteries/) | Which devices are running out of battery | [Instructions](list_batteries/README.md#install) |
 
 ## Requirements
 
