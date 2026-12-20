@@ -20,6 +20,7 @@ Home Assistant blueprints that give an LLM conversation agent new abilities thro
 | [Travel time (Google)](travel_time_google/) | How long a trip takes with Google: car with traffic, motorcycle, walking, bicycle or public transport, leaving later, avoiding tolls or highways, with alternatives. Needs a Google Maps Platform key | [Instructions](travel_time_google/README.md#install) |
 | [Directions by road (Valhalla)](directions_valhalla/) | Directions by road: main roads, turns and warnings for tolls, ferries and limited traffic zones (ZTL), by car, motorcycle, bicycle or on foot. Needs two REST commands | [Instructions](directions_valhalla/README.md#install) |
 | [Places near a point](places_nearby/) | Parking, fuel, charging, pharmacies and more near a point, with fee, hours, capacity and Telepass where OpenStreetMap knows them. Needs the `overpass_query` REST command | [Instructions](places_nearby/README.md#install) |
+| [Show a route on the phone](route_on_phone/) | Opens the route on the phone of whoever asks, in Google Maps, Apple Maps or Waze, and they tap Start. Never starts the guidance by itself | [Instructions](route_on_phone/README.md#install) |
 
 ## Keys and permissions
 
@@ -36,6 +37,7 @@ Only the Google travel time blueprint needs a key; one more is optional in the d
 | Directions by road (Valhalla) | Valhalla, Overpass and Open-Meteo | None |
 | Directions by road (Valhalla), optional | TomTom Traffic Incident Details, version 5 | A free TomTom key limited to the **Traffic API** only. Not restricted to a website. See [the instructions](directions_valhalla/README.md#roadworks-and-incidents-optional) |
 | Places near a point | Overpass | None |
+| Show a route on the phone | None | The companion app on the phone |
 
 A key is stored in the script that uses it, so anyone who can read your Home Assistant configuration can
 read it. The blueprints never contain a key.

@@ -61,9 +61,10 @@ rest, such as prices, opening hours that are not tagged, or whether Telepass is 
 up by the conversation agent with its own web search and page reading, on those few places only. Live
 free spaces are rarely on a web page: do not promise them.
 
-**Order.** Built: [Travel time by road (Waze)](travel_time_waze/) and
-[Directions by road (Valhalla)](directions_valhalla/). Also built: [Places near a point](places_nearby/), traffic delay, weather and optional
-incidents. Next: Google (vehicle, departure time, toll price), then starting the navigation.
+**Built.** [Travel time by road (Waze)](travel_time_waze/), [Travel time (Google)](travel_time_google/),
+[Directions by road (Valhalla)](directions_valhalla/) with warnings for zones, weather and optional
+incidents, [Places near a point](places_nearby/) and [Show a route on the phone](route_on_phone/), which
+stops at the route preview so that the person taps Start.
 
 ## Decisions
 
