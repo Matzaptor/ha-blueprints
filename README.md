@@ -17,12 +17,13 @@ Home Assistant blueprints that give an LLM conversation agent new abilities thro
 | [Recent entity history](recent_entity_history/) | The same for the last days, with the built-in recorder. Administrators only | [Instructions](recent_entity_history/README.md#install) |
 | [Announce and notify](announce_and_notify/) | Tell people something for you, out loud on speakers and as a phone notification, with the sentence and the targets chosen by the assistant | [Instructions](announce_and_notify/README.md#install) |
 | [Travel time by road (Waze)](travel_time_waze/) | How long a trip takes by road with traffic, by car, taxi or motorcycle, avoiding tolls, leaving later, with alternatives. Needs the Waze Travel Time integration | [Instructions](travel_time_waze/README.md#install) |
+| [Travel time (Google)](travel_time_google/) | How long a trip takes with Google: car with traffic, motorcycle, walking, bicycle or public transport, leaving later, avoiding tolls or highways, with alternatives. Needs a Google Maps Platform key | [Instructions](travel_time_google/README.md#install) |
 | [Directions by road (Valhalla)](directions_valhalla/) | Directions by road: main roads, turns and warnings for tolls, ferries and limited traffic zones (ZTL), by car, motorcycle, bicycle or on foot. Needs two REST commands | [Instructions](directions_valhalla/README.md#install) |
 | [Places near a point](places_nearby/) | Parking, fuel, charging, pharmacies and more near a point, with fee, hours, capacity and Telepass where OpenStreetMap knows them. Needs the `overpass_query` REST command | [Instructions](places_nearby/README.md#install) |
 
 ## Keys and permissions
 
-Only one blueprint can use a key, and it is optional. Nothing else needs an account.
+Only the Google travel time blueprint needs a key; one more is optional in the directions blueprint. Nothing else needs an account.
 
 | Blueprint | External service | Key or permission needed |
 |---|---|---|
@@ -31,6 +32,7 @@ Only one blueprint can use a key, and it is optional. Nothing else needs an acco
 | Recent entity history | Home Assistant's recorder | Administrators only |
 | Announce and notify | None | The speakers and phones you allow |
 | Travel time by road (Waze) | Waze, through the Waze Travel Time integration | None. The integration must be set up once |
+| Travel time (Google) | Google Routes API | A Google Maps Platform key, from a project with billing, limited to the **Routes API**. See [the instructions](travel_time_google/README.md#the-key) |
 | Directions by road (Valhalla) | Valhalla, Overpass and Open-Meteo | None |
 | Directions by road (Valhalla), optional | TomTom Traffic Incident Details, version 5 | A free TomTom key limited to the **Traffic API** only. Not restricted to a website. See [the instructions](directions_valhalla/README.md#roadworks-and-incidents-optional) |
 | Places near a point | Overpass | None |

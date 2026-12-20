@@ -1,0 +1,11 @@
+# Add this entry under `rest_command:` in your Home Assistant configuration, then reload the REST commands.
+google_routes:
+  url: "https://routes.googleapis.com/directions/v2:computeRoutes"
+  method: post
+  content_type: "application/json"
+  payload: "{{ request | tojson }}"
+  headers:
+    X-Goog-Api-Key: "{{ key }}"
+    X-Goog-FieldMask: "{{ fieldmask }}"
+    User-Agent: "Home Assistant (ha-blueprints)"
+  timeout: 20
