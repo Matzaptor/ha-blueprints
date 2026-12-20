@@ -10,8 +10,8 @@ For the minutes and the kilometers use [Travel time (Google)](../travel_time_goo
 
 ## What it can do
 
-- Opens the route on the phone of **the person who asks**, found from the Home Assistant user. Nobody
-  is hard-coded.
+- Opens the route on the phone of **the person who asks**, or on the one you name. Nobody is
+  hard-coded.
 - **Google Maps, Apple Maps or Waze**, your choice. Waze does only driving: for walking, bicycle or
   transit the script uses Google Maps.
 - **Where to go**: one of your [zones](https://www.home-assistant.io/integrations/zone/) by name (home,
@@ -24,8 +24,12 @@ For the minutes and the kilometers use [Travel time (Google)](../travel_time_goo
 
 ## Which phone
 
-The first phone with the companion app among the devices of the person who asks. A watch is used only
-when there is no phone.
+1. **The one you name.** "Take Marco to the station" or "open it on the iPhone": pass the name of a person
+   (their first phone), or a brand or model such as Samsung or iPhone.
+2. **Otherwise the phone of the person who asks**, found from their Home Assistant user. A watch is
+   used only when a person has no phone.
+3. **If it cannot be told**, the script answers with the list of the phones, and the assistant asks which
+   one you mean.
 
 ## Opening the app directly on Android
 

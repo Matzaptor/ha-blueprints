@@ -56,7 +56,11 @@ description: >-
   For the user's own places pass exactly their name as it is in the settings, such as home or work; for a
   person pass the name, to go where that person is now. For anything else pass the place or address as
   said, with the town, and also its coordinates if you know them. Pass vehicle only if they say it: car by
-  default, walking, bicycle or transit. Set avoid_tolls or avoid_highways only if they ask. If you need
+  default, walking, bicycle or transit. Set avoid_tolls or avoid_highways only if they ask.
+  Pass phone only if the user names a person or a phone, such as Marco, Samsung or iPhone: it opens there; if
+  they say my phone or do not name one, omit it and it opens on the phone of who is asking. If the answer
+  says ask_which_phone, ask the user which phone, offering the names in choices, then call again with
+  phone. If you need
   the time or the kilometers use the travel time script, and for the roads to take the directions
   script. Answer in one very short sentence in the user's language. If needs_tap is true, tell them to
   tap the notification, then Start; otherwise tell them the route is open on the phone and to tap Start.
@@ -88,6 +92,12 @@ fields:
         max: 180
         step: any
         mode: box
+  phone:
+    name: Phone
+    description: Only if the user names the phone to open it on, as the name of a person or of a device. Omit for the phone of who is asking.
+    required: false
+    selector:
+      text:
   vehicle:
     name: Vehicle
     description: Only if the user says it. Car by default.
@@ -125,36 +135,64 @@ sequence:
              | selectattr('attributes.user_id', 'eq', context.user_id)
              | list if context.user_id else [] %}
         {{ found[0].entity_id if found else none }}
-  - alias: Find the phone of who is asking
+  - alias: List the phones that can be used
     variables:
-      phone: >-
+      phones: >-
         {% set mobile = integration_entities('mobile_app') %}
-        {% set ns = namespace(item=none, spare=none) %}
-        {% for t in state_attr(asker, 'device_trackers') | default([], true) if asker and t in mobile %}
-          {% set ce = config_entry_id(t) %}
-          {% set title = config_entry_attr(ce, 'title') %}
-          {% set model = device_attr(device_id(t), 'model') | default('', true) %}
-          {% set entry = {
-            'action': 'notify.mobile_app_' ~ (title | slugify),
-            'name': title,
-            'ios': device_attr(device_id(t), 'manufacturer') == 'Apple',
-            'package_ok': true} %}
-          {% if 'watch' in title | lower or 'watch' in model | lower or model.startswith('SM-R') %}
-            {% if not ns.spare %}{% set ns.spare = entry %}{% endif %}
-          {% elif not ns.item %}
-            {% set ns.item = entry %}
-          {% endif %}
+        {% set ns = namespace(items=[]) %}
+        {% for p in states.person %}
+          {% set best = namespace(item=none, spare=none) %}
+          {% for t in p.attributes.device_trackers | default([], true) if t in mobile %}
+            {% set ce = config_entry_id(t) %}
+            {% set title = config_entry_attr(ce, 'title') %}
+            {% set model = device_attr(device_id(t), 'model') | default('', true) %}
+            {% set entry = {
+              'action': 'notify.mobile_app_' ~ (title | slugify),
+              'name': title,
+              'ios': device_attr(device_id(t), 'manufacturer') == 'Apple',
+              'person': p.name,
+              'person_id': p.entity_id,
+              'brand': device_attr(device_id(t), 'manufacturer') | default('', true),
+              'model': model} %}
+            {% if 'watch' in title | lower or 'watch' in model | lower or model.startswith('SM-R') %}
+              {% if not best.spare %}{% set best.spare = entry %}{% endif %}
+            {% elif not best.item %}
+              {% set best.item = entry %}
+            {% endif %}
+          {% endfor %}
+          {% set chosen = best.item or best.spare %}
+          {% if chosen %}{% set ns.items = ns.items + [chosen] %}{% endif %}
         {% endfor %}
-        {{ ns.item or ns.spare }}
-  - alias: Stop if no phone is known
+        {{ ns.items }}
+  - alias: Choose the phone
+    variables:
+      wanted_phone: "{{ phone | default('', true) | lower | trim }}"
+      chosen_phone: >-
+        {% set words = wanted_phone.split() %}
+        {% set ns = namespace(item=none) %}
+        {% if words %}
+          {% for ph in phones if (words | select('in', (ph.person ~ ' ' ~ ph.name ~ ' ' ~ ph.brand ~ ' ' ~ ph.model) | lower) | list | count) == (words | count) %}
+            {% if not ns.item %}{% set ns.item = ph %}{% endif %}
+          {% endfor %}
+        {% else %}
+          {% for ph in phones if asker and ph.person_id == asker %}{% set ns.item = ph %}{% endfor %}
+        {% endif %}
+        {{ ns.item }}
+  - alias: Stop and ask which phone if it is not known
     if:
       - condition: template
-        value_template: "{{ not phone }}"
+        value_template: "{{ not chosen_phone }}"
     then:
       - variables:
           result:
-            error: No phone is known for who is asking. The person needs their Home Assistant user linked in People, with the companion app on the phone.
-      - stop: No phone
+            error: >-
+              {% if wanted_phone %}No phone matches "{{ phone }}".{% else %}The phone of who is asking is not known.{% endif %}
+            ask_which_phone: true
+            choices: >-
+              {% set ns = namespace(items=[]) %}
+              {% for ph in phones %}{% set ns.items = ns.items + [ph.person ~ ' (' ~ ph.name ~ ')'] %}{% endfor %}
+              {{ ns.items }}
+      - stop: Unknown phone
         response_variable: result
   - alias: Locate the destination
     variables:
@@ -197,7 +235,7 @@ sequence:
           https://www.google.com/maps/dir/?api=1&destination={{ place }}&travelmode={{ {'car': 'driving', 'walking': 'walking', 'bicycle': 'bicycling', 'transit': 'transit'}.get(vehicle_name, 'driving') }}{{ ('&avoid=' ~ (avoid | trim)) if (avoid | trim) and vehicle_name == 'car' else '' }}
         {% endif %}
       package: "{{ {'google_maps': 'com.google.android.apps.maps', 'waze': 'com.waze'}.get(app, '') }}"
-      opens_now: "{{ not phone.ios and android_open == 'open' and package != '' }}"
+      opens_now: "{{ not chosen_phone.ios and android_open == 'open' and package != '' }}"
   - alias: Show the route on the phone
     choose:
       - alias: Android, open the app directly
@@ -205,7 +243,7 @@ sequence:
           - condition: template
             value_template: "{{ opens_now }}"
         sequence:
-          - action: "{{ phone.action }}"
+          - action: "{{ chosen_phone.action }}"
             data:
               message: command_activity
               data:
@@ -214,7 +252,7 @@ sequence:
                 intent_uri: "{{ url | trim }}"
     default:
       - alias: Send a notification that opens the route
-        action: "{{ phone.action }}"
+        action: "{{ chosen_phone.action }}"
         data:
           title: "{{ title_text }}"
           message: "{{ message_text | replace('{destination}', destination) }}"
@@ -230,7 +268,8 @@ sequence:
       result: >-
         {{ {'destination': destination,
             'app': app,
-            'sent_to': phone.name,
+            'sent_to': chosen_phone.name,
+            'person': chosen_phone.person,
             'needs_tap': not opens_now,
             'how': 'the app was opened on the phone' if opens_now else 'a notification was sent to the phone',
             'start_is_not_pressed': true} }}
