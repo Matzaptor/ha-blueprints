@@ -1,0 +1,329 @@
+blueprint:
+  name: Announce and notify
+  description: Lets an LLM conversation agent tell people something on your behalf, such as "tell
+    everyone I'm coming home" or "let Marco know I'm going to refuel". The agent writes the sentence and
+    chooses the speakers and the people to notify; the sentence is spoken on the speakers and sent as a
+    notification to phones of the Home Assistant companion app. You can allow or block speakers and
+    phones. Expose the script to Assist.
+  domain: script
+  author: Matzaptor
+  source_url: https://github.com/Matzaptor/ha-blueprints/blob/main/announce_and_notify/announce_and_notify.yaml
+  input:
+    tts_entity:
+      name: Text-to-speech
+      description: Used to speak on speakers that are not Assist satellites. Speakers that are
+        Assist satellites speak with their own voice. Leave empty if you only have satellites.
+      default: ""
+      selector:
+        entity:
+          domain: tts
+    language:
+      name: Language
+      description: Language of the speech on speakers that are not Assist satellites, such as "en" or
+        "it". Leave empty to use the one of the text-to-speech.
+      default: ""
+      selector:
+        text:
+    speaker_filter:
+      name: Which speakers can be used
+      description: Applies to the list below.
+      default: all
+      selector:
+        select:
+          options:
+            - label: All speakers
+              value: all
+            - label: Only the listed speakers
+              value: only_listed
+            - label: All except the listed speakers
+              value: all_except_listed
+    speaker_list:
+      name: Speakers
+      description: The list for the setting above. Ignored when all speakers can be used.
+      default: []
+      selector:
+        entity:
+          domain: media_player
+          multiple: true
+    notify_filter:
+      name: Which phones can be notified
+      description: Applies to the list below.
+      default: all
+      selector:
+        select:
+          options:
+            - label: All phones
+              value: all
+            - label: Only the listed phones
+              value: only_listed
+            - label: All except the listed phones
+              value: all_except_listed
+    notify_device_list:
+      name: Phones
+      description: The list for the setting above, companion app devices only. Ignored when all phones
+        can be notified.
+      default: []
+      selector:
+        device:
+          integration: mobile_app
+          multiple: true
+    chime:
+      name: Chime before the announcement
+      description: Assist satellites play a short sound and then the sentence, never over it.
+      default: true
+      selector:
+        boolean:
+    unknown_sender:
+      name: Name when nobody is recognized
+      description: Said instead of the name of the person asking, if Home Assistant cannot tell who it
+        is. A person is recognized when their Home Assistant user is linked in Settings → People.
+      default: Someone
+      selector:
+        text:
+alias: Announce and notify
+icon: mdi:bullhorn
+mode: parallel
+description: >-
+  Tells other people something on behalf of the person asking, out loud on speakers and/or as a
+  notification on their phones. Use it when the user wants someone to know something: "announce that
+  I'm coming home", "tell everyone I'm on my way", "let Marco know I'm going to refuel and I'll join
+  him later", "announce in the living room that dinner is ready". Write the message yourself, short and
+  natural, in the language the household speaks, to be read aloud: no emojis, no symbols, no
+  abbreviations. Write it about the person asking and use the placeholder {from} for their name, never
+  a name of your own: "{from} is on the way home". When it is addressed to one person, name them: "Marco,
+  {from} is going to refuel and will join you later". Choose the targets from what the user says.
+  "Announce" or "say" means speakers: pass the names or rooms they mention, or "all" for the whole
+  house. "Notify", "let know", "warn", "message" means notification: pass the names of the people, or
+  "all" for everybody else in the house; "all" never includes the person asking. If they ask for both,
+  pass both. If they name no target, as in "tell everyone I'm coming home", use "all" for speakers and
+  for notify. Make a single call with both speakers and notify when both are needed. Never add targets they did not ask for. If the answer lists not_found, tell the user
+  which of those could not be reached: not found, or no phone allowed. Afterwards confirm in one short sentence in the user's language, saying
+  where it was announced and who was notified.
+fields:
+  message:
+    name: Message
+    description: The sentence to say and to send. Use {from} for the name of the person asking.
+    example: "{from} is on the way home"
+    required: true
+    selector:
+      text:
+  speakers:
+    name: Speakers
+    description: Names or rooms of the speakers to announce on, or "all". Leave out for no announcement.
+    example: living room
+    required: false
+    selector:
+      text:
+        multiple: true
+  notify:
+    name: Notify
+    description: Names of the people to notify, or "all" for everyone but the person asking. Leave out
+      for no notification.
+    example: Marco
+    required: false
+    selector:
+      text:
+        multiple: true
+  title:
+    name: Notification title
+    description: Only if the user wants one. By default it is the name of the person asking.
+    required: false
+    selector:
+      text:
+variables:
+  tts_entity: !input tts_entity
+  language: !input language
+  speaker_filter: !input speaker_filter
+  speaker_list: !input speaker_list
+  notify_filter: !input notify_filter
+  notify_device_list: !input notify_device_list
+  chime: !input chime
+  unknown_sender: !input unknown_sender
+sequence:
+  - alias: Find who is asking and write the texts
+    variables:
+      asker: >-
+        {% set found = states.person
+             | selectattr('attributes.user_id', 'defined')
+             | selectattr('attributes.user_id', 'eq', context.user_id)
+             | list if context.user_id else [] %}
+        {{ found[0].entity_id if found else none }}
+      sender: >-
+        {% set full = state_attr(asker, 'friendly_name') if asker else none %}
+        {{ full.split()[0] if full else unknown_sender }}
+      spoken: "{{ message | string | replace('{from}', sender) }}"
+      heading: "{{ title | default('', true) | string | trim or sender }}"
+  - alias: Find the speakers that can be used
+    variables:
+      players: >-
+        {% set ns = namespace(items=[]) %}
+        {% for s in states.media_player
+           if s.state not in ['unavailable', 'unknown']
+           and (s.attributes.supported_features | default(0) | bitwise_and(512)) > 0 %}
+          {% if speaker_filter == 'all'
+                or (speaker_filter == 'only_listed' and s.entity_id in speaker_list)
+                or (speaker_filter == 'all_except_listed' and s.entity_id not in speaker_list) %}
+            {% set device = device_id(s.entity_id) %}
+            {% set sats = device_entities(device) | select('match', 'assist_satellite') | list if device else [] %}
+            {% set ns.items = ns.items + [{
+              'entity_id': s.entity_id, 'name': s.name, 'area': area_name(s.entity_id) or '',
+              'satellite': sats[0] if sats else none}] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.items }}
+  - alias: Pick the speakers the user asked for
+    variables:
+      speaker_tokens: >-
+        {{ ([speakers] if speakers is string else speakers | default([], true))
+           | map('string') | map('lower') | map('trim') | reject('eq', '') | list }}
+      speaker_pick: >-
+        {% set ns = namespace(items=[], missing=[]) %}
+        {% for t in speaker_tokens %}
+          {% set words = t.split() %}
+          {% set hit = namespace(found=false) %}
+          {% for p in players
+             if t == 'all'
+             or (words | select('in', (p.name | lower) ~ ' ' ~ (p.area | lower)) | list | count) == (words | count) %}
+            {% set hit.found = true %}
+            {% if p not in ns.items %}{% set ns.items = ns.items + [p] %}{% endif %}
+          {% endfor %}
+          {% if not hit.found %}{% set ns.missing = ns.missing + [t] %}{% endif %}
+        {% endfor %}
+        {{ {'players': ns.items, 'missing': ns.missing} }}
+      satellites: >-
+        {{ speaker_pick.players | selectattr('satellite') | map(attribute='satellite') | unique | list }}
+      plain_players: >-
+        {{ speaker_pick.players | rejectattr('satellite') | map(attribute='entity_id') | list }}
+  - alias: Find the phones that can be notified
+    variables:
+      phones: >-
+        {% set ns = namespace(items=[], seen=[]) %}
+        {% for e in integration_entities('mobile_app') %}
+          {% set ce = config_entry_id(e) %}
+          {% if ce and ce not in ns.seen %}
+            {% set ns.seen = ns.seen + [ce] %}
+            {% set title = config_entry_attr(ce, 'title') %}
+            {% set listed = device_id(e) in notify_device_list %}
+            {% if notify_filter == 'all'
+                  or (notify_filter == 'only_listed' and listed)
+                  or (notify_filter == 'all_except_listed' and not listed) %}
+              {% set ns.items = ns.items + [{
+                'entry': ce, 'name': title, 'action': 'notify.mobile_app_' ~ (title | slugify)}] %}
+            {% endif %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.items }}
+      people: >-
+        {% set entries = phones | map(attribute='entry') | list %}
+        {% set ns = namespace(items=[]) %}
+        {% for p in states.person %}
+          {% set mine = namespace(list=[]) %}
+          {% for t in p.attributes.device_trackers | default([]) %}
+            {% set ce = config_entry_id(t) %}
+            {% if ce in entries and ce not in mine.list %}{% set mine.list = mine.list + [ce] %}{% endif %}
+          {% endfor %}
+          {% set ns.items = ns.items + [{
+            'entity_id': p.entity_id, 'name': p.name, 'entries': mine.list}] %}
+        {% endfor %}
+        {{ ns.items }}
+  - alias: Pick the people the user asked for
+    variables:
+      notify_tokens: >-
+        {{ ([notify] if notify is string else notify | default([], true))
+           | map('string') | map('lower') | map('trim') | reject('eq', '') | list }}
+      notify_pick: >-
+        {% set ns = namespace(entries=[], missing=[]) %}
+        {% for t in notify_tokens %}
+          {% set words = t.split() %}
+          {% set hit = namespace(found=false) %}
+          {% if t == 'all' %}
+            {% for p in people if p.entries and p.entity_id != asker %}
+              {% set hit.found = true %}
+              {% if p.entries[0] not in ns.entries %}{% set ns.entries = ns.entries + [p.entries[0]] %}{% endif %}
+            {% endfor %}
+          {% else %}
+            {% for p in people if p.entries and (words | select('in', p.name | lower) | list | count) == (words | count) %}
+              {% set hit.found = true %}
+              {% if p.entries[0] not in ns.entries %}{% set ns.entries = ns.entries + [p.entries[0]] %}{% endif %}
+            {% endfor %}
+            {% if not hit.found %}
+              {% for d in phones if (words | select('in', d.name | lower) | list | count) == (words | count) %}
+                {% set hit.found = true %}
+                {% if d.entry not in ns.entries %}{% set ns.entries = ns.entries + [d.entry] %}{% endif %}
+              {% endfor %}
+            {% endif %}
+          {% endif %}
+          {% if not hit.found %}{% set ns.missing = ns.missing + [t] %}{% endif %}
+        {% endfor %}
+        {{ {'entries': ns.entries, 'missing': ns.missing} }}
+      targets: >-
+        {% set ns = namespace(items=[]) %}
+        {% for ce in notify_pick.entries %}
+          {% for d in phones if d.entry == ce %}{% set ns.items = ns.items + [d] %}{% endfor %}
+        {% endfor %}
+        {{ ns.items }}
+  - alias: Stop if there is nowhere to send it
+    if:
+      - condition: template
+        value_template: "{{ not speaker_pick.players and not targets }}"
+    then:
+      - variables:
+          result:
+            error: >-
+              Nothing was sent: no speaker and no phone matched. Pass names or rooms in speakers,
+              or the names of people in notify.
+            not_found: "{{ speaker_pick.missing + notify_pick.missing }}"
+            speakers_available: "{{ players | map(attribute='name') | list }}"
+            people_available: "{{ people | selectattr('entries') | map(attribute='name') | list }}"
+      - stop: Nothing to send
+        response_variable: result
+  - alias: Announce on the Assist satellites
+    if:
+      - condition: template
+        value_template: "{{ satellites | count > 0 }}"
+    then:
+      - action: assist_satellite.announce
+        target:
+          entity_id: "{{ satellites }}"
+        data:
+          message: "{{ spoken }}"
+          preannounce: "{{ chime }}"
+        continue_on_error: true
+  - alias: Speak on the other speakers
+    if:
+      - condition: template
+        value_template: "{{ plain_players | count > 0 and tts_entity | string != '' }}"
+    then:
+      - action: tts.speak
+        target:
+          entity_id: "{{ tts_entity }}"
+        data: >-
+          {{ {'media_player_entity_id': plain_players, 'message': spoken}
+             if not language else
+             {'media_player_entity_id': plain_players, 'message': spoken, 'language': language} }}
+        continue_on_error: true
+  - alias: Notify the phones
+    repeat:
+      for_each: "{{ targets }}"
+      sequence:
+        - action: "{{ repeat.item.action }}"
+          data:
+            title: "{{ heading }}"
+            message: "{{ spoken }}"
+          continue_on_error: true
+  - alias: Build the answer
+    variables:
+      result:
+        message: "{{ spoken }}"
+        announced_on: >-
+          {{ speaker_pick.players
+             | selectattr('satellite') | map(attribute='name') | list
+             + (speaker_pick.players | rejectattr('satellite') | map(attribute='name') | list
+                if tts_entity | string != '' else []) }}
+        no_text_to_speech_set_up: >-
+          {{ plain_players | count > 0 and tts_entity | string == '' }}
+        notified: "{{ targets | map(attribute='name') | list }}"
+        not_found: "{{ speaker_pick.missing + notify_pick.missing }}"
+  - alias: Return the answer
+    stop: Done
+    response_variable: result
