@@ -48,19 +48,19 @@ Valhalla and OpenStreetMap know nothing about roadworks or accidents. If you wan
 key and paste it in the **TomTom key** input of the script:
 
 1. Sign up at [my.tomtom.com](https://my.tomtom.com/) (no credit card).
-2. Open [API & SDK Keys](https://my.tomtom.com/keys) and copy the key. A key called **My first API key**
+2. Open [API & SDK Keys](https://my.tomtom.com/keys), limit the key to the **Traffic API** and copy it. A key called **My first API key**
    is already created for you. TomTom's guide is
    [How to get a TomTom API key](https://docs.tomtom.com/platform/documentation/my-tomtom/how-to-get-a-tomtom-api-key).
 3. Paste it in the **TomTom key** input of the script.
 4. Add the `tomtom_incidents` command of [rest_command.yaml](rest_command.yaml) too.
 
-**What the key needs.** The key must be allowed to use the **Traffic Incident Details** service (version
-5), which every default key of a free account is. TomTom's key page offers no per-service scopes to tick:
-a key belongs to a project, and the project must include the Traffic API. If you use a company account,
-pick a project that has it. Do not restrict the key to a website (referrer): Home Assistant calls TomTom
-from the server, with no referrer. A restriction by IP address works only if your Home Assistant always
-leaves from the same public address. If TomTom answers 403, the key is not valid for this service, and
-the script says that incidents could not be checked. Tested with a default free key.
+**What the key needs.** The service used is **Traffic Incident Details** (version 5), part of the
+**Traffic API**. In the key settings you can limit the key to the services it may use: choosing **Traffic
+API** only is enough and is the safest choice (tested: it works). If you use a company account, pick a
+project that includes the Traffic API. Do not restrict the key to a website (referrer): Home Assistant
+calls TomTom from the server, with no referrer. A restriction by IP address works only if your Home
+Assistant always leaves from the same public address. If TomTom answers 403, the key is not allowed for
+this service, and the script says that incidents could not be checked.
 
 TomTom also has a newer version of this service, based on Orbis Maps, with other field names. This
 blueprint uses version 5, the one TomTom recommends in place of the deprecated version 4.

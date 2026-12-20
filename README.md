@@ -32,7 +32,7 @@ Only one blueprint can use a key, and it is optional. Nothing else needs an acco
 | Announce and notify | None | The speakers and phones you allow |
 | Travel time by road (Waze) | Waze, through the Waze Travel Time integration | None. The integration must be set up once |
 | Directions by road (Valhalla) | Valhalla, Overpass and Open-Meteo | None |
-| Directions by road (Valhalla), optional | TomTom Traffic Incident Details, version 5 | A free TomTom key, from a project that includes the Traffic API. Not restricted to a website. See [the instructions](directions_valhalla/README.md#roadworks-and-incidents-optional) |
+| Directions by road (Valhalla), optional | TomTom Traffic Incident Details, version 5 | A free TomTom key limited to the **Traffic API** only. Not restricted to a website. See [the instructions](directions_valhalla/README.md#roadworks-and-incidents-optional) |
 | Places near a point | Overpass | None |
 
 A key is stored in the script that uses it, so anyone who can read your Home Assistant configuration can
