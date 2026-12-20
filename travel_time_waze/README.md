@@ -15,6 +15,7 @@ For the plain straight-line distance use [Distance to a place](../distance_to_pl
   and compares.
 - **Leave later**: "if I leave in two hours" asks Waze for the traffic at that time.
 - **Alternatives**: up to two more routes, with their minutes and roads.
+- **Traffic delay**: how many minutes the traffic costs compared with an empty road, when it is slow or heavy.
 
 ## Where it starts from
 

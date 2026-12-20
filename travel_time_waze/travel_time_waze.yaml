@@ -52,7 +52,8 @@ description: >-
   without tolls", call it twice, with and without avoid_tolls, and compare the minutes. For "if I
   leave in two hours", pass leave_in_minutes. They may be driving: answer in their language with one
   short sentence, "<destination> is <minutes> minutes away, <km> km, via <via>", adding the arrival
-  time only if it is useful. Say a route is an alternative only if they ask for one, and then give the
+  time only if it is useful. If traffic is slow or heavy, add how many minutes it costs
+  (traffic_delay_minutes); say nothing about traffic if it is normal or missing. Say a route is an alternative only if they ask for one, and then give the
   minutes and the road of the first alternatives. If measured_from is not "current position", name that
   place or person instead of "you"; a person's name there is the person, never a town: say nothing
   about where they are. If position_is_old is true, add that the position is not up to
@@ -275,6 +276,20 @@ sequence:
         minutes: "{{ delay_minutes }}"
     response_variable: waze
     continue_on_error: true
+  - alias: Ask Waze for the same routes without live traffic
+    enabled: "{{ delay_minutes == 0 }}"
+    action: waze_travel_time.get_travel_times
+    data:
+      origin: "{{ '%.6f' | format(start.point[0] | float) }},\u00a0{{ '%.6f' | format(start.point[1] | float) }}"
+      destination: "{{ '%.6f' | format(target.point[0] | float) }},\u00a0{{ '%.6f' | format(target.point[1] | float) }}"
+      region: "{{ region }}"
+      units: "{{ units }}"
+      vehicle_type: "{{ vehicle | default('car', true) }}"
+      avoid_toll_roads: "{{ avoid_tolls | default(false, true) }}"
+      avoid_ferries: "{{ avoid_ferries | default(false, true) }}"
+      realtime: false
+    response_variable: typical
+    continue_on_error: true
   - alias: Stop if Waze did not answer
     if:
       - condition: template
@@ -295,6 +310,14 @@ sequence:
            if tracker and states[tracker] and start.from == 'current position' else none }}
       routes: "{{ waze.routes | sort(attribute='duration') }}"
       best: "{{ routes[0] }}"
+      free_times: >-
+        {% set ns = namespace(items=[]) %}
+        {% for r in (typical.routes if typical is defined and typical.routes is defined else []) if r.name == best.name %}
+          {% set ns.items = ns.items + [r.duration] %}
+        {% endfor %}
+        {{ ns.items }}
+      slowdown: >-
+        {{ ((best.duration - free_times[0]) | round | int) if free_times else none }}
       result: >-
         {% set arrival = now() + timedelta(minutes=delay_minutes + best.duration) %}
         {% set r = {
@@ -304,6 +327,9 @@ sequence:
           'distance': best.distance | round(1),
           'distance_unit': 'mi' if units == 'imperial' else 'km',
           'via': best.name,
+          'minutes_without_traffic': (free_times[0] | round | int) if free_times else none,
+          'traffic_delay_minutes': slowdown if slowdown is not none and slowdown > 0 else (0 if slowdown is not none else none),
+          'traffic': (none if slowdown is none else ('heavy' if slowdown >= 0.15 * best.duration and slowdown >= 5 else ('slow' if slowdown >= 0.05 * best.duration and slowdown >= 3 else 'normal'))),
           'leaving_in_minutes': delay_minutes,
           'arrive_at': arrival.strftime('%Y-%m-%d %H:%M'),
           'position_is_old': age is not none and age > 60,

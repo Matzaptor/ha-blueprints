@@ -32,6 +32,14 @@ blueprint:
       default: true
       selector:
         boolean:
+    check_weather:
+      name: Check the weather on the way
+      description: Looks for storms, snow, ice, fog, heavy rain and strong wind at the destination and along
+        the route, at the time you would pass. Uses Open-Meteo, with no account. Needs the
+        openmeteo_route_weather REST command.
+      default: true
+      selector:
+        boolean:
     tomtom_key:
       name: TomTom key (optional)
       description: With a free TomTom key the answer also lists roadworks, closed roads, accidents and
@@ -58,7 +66,7 @@ description: >-
   turn; give the steps only if they ask for them, a few at a time with from_step. Tell them every
   warning in one short sentence each, the zones with their hours: a limited traffic zone (ZTL) the route
   enters or that holds the destination is a fine if they are not allowed in, so say it clearly. If
-  zones_checked is false, say that zones could not be checked. Tell the incidents too, the closed roads and the
+  zones_checked is false, say that zones could not be checked. Tell the weather too, from weather: what, where and when, only if there is something; if weather_checked is false, say nothing about it. Tell the incidents too, the closed roads and the
   roadworks first, with where, the delay and until when; if incidents_checked is false, say that incidents
   could not be checked; if it is empty or missing, say nothing about incidents. The minutes have no traffic: use them
   only if asked. If measured_from is not "current position", name that place or person instead of "you";
@@ -168,6 +176,7 @@ variables:
   units: !input units
   check_zones: !input check_zones
   tomtom_key: !input tomtom_key
+  check_weather: !input check_weather
 sequence:
   - alias: Find who is asking
     variables:
@@ -363,7 +372,7 @@ sequence:
         {% endfor %}
         {{ ns.items }}
   - alias: Ask Valhalla for the shape of the route
-    enabled: "{{ check_zones or (tomtom_key | trim) != '' }}"
+    enabled: "{{ check_zones or check_weather or (tomtom_key | trim) != '' }}"
     action: rest_command.valhalla_route
     data:
       request: >-
@@ -484,6 +493,28 @@ sequence:
       fields: "{{ incident_fields | trim }}"
     response_variable: incidents5
     continue_on_error: true
+  - alias: Choose the points to check the weather at
+    variables:
+      fractions: "{{ [0.5, 1.0] if total < 60 else [0.25, 0.5, 0.75, 1.0] }}"
+      weather_points: >-
+        {% set ns = namespace(items=[]) %}
+        {% for f in fractions if thin %}
+          {% set p = thin[((thin | count - 1) * f) | round(0) | int] %}
+          {% set at = now() + timedelta(seconds=trip.summary.time * f) %}
+          {% set ns.items = ns.items + [{
+            'lat': p[1], 'lon': p[0], 'around': at.strftime('%H:%M'),
+            'ts': at.timestamp(),
+            'where': 'at the destination' if f == 1.0 else 'after about ' ~ ((total * f) | round(0) | int) ~ ' ' ~ ('mi' if units == 'imperial' else 'km')}] %}
+        {% endfor %}
+        {{ ns.items }}
+  - alias: Ask Open-Meteo for the weather along the route
+    enabled: "{{ check_weather and weather_points | count > 0 }}"
+    action: rest_command.openmeteo_route_weather
+    data:
+      lats: "{{ weather_points | map(attribute='lat') | map('round', 4) | join(',') }}"
+      lons: "{{ weather_points | map(attribute='lon') | map('round', 4) | join(',') }}"
+    response_variable: weather_raw
+    continue_on_error: true
   - alias: Turn the answers into notes
     variables:
       zone_data: >-
@@ -503,6 +534,43 @@ sequence:
               'where': 'the route enters it or the destination is inside it'}] %}
           {% endif %}
         {% endfor %}
+        {{ ns.items }}
+      weather_data: >-
+        {% set c = weather_raw.content if weather_raw is defined else none %}
+        {% set c = c if c is not string else (c | from_json(default=none)) %}
+        {{ ([c] if c is mapping else c) if c else none }}
+      weather_checked: >-
+        {{ weather_data is not none and weather_data | count == weather_points | count }}
+      weather_notes: >-
+        {% set ns = namespace(items=[]) %}
+        {% if weather_checked %}
+          {% for w in weather_points %}
+            {% set d = weather_data[loop.index0].hourly %}
+            {% set first = as_timestamp(d.time[0] ~ ':00+00:00') %}
+            {% set i = [[((w.ts - first) / 3600) | round(0, 'floor') | int, 0] | max, (d.time | count) - 2] | min %}
+            {% set found = namespace(kinds=[]) %}
+            {% for h in [i, i + 1] %}
+              {% set code = d.weather_code[h] | default(0, true) %}
+              {% set rain = d.precipitation[h] | default(0, true) %}
+              {% set snow = d.snowfall[h] | default(0, true) %}
+              {% set gust = d.wind_gusts_10m[h] | default(0, true) %}
+              {% set temp = d.temperature_2m[h] | default(10, true) %}
+              {% set vis = d.visibility[h] | default(20000, true) %}
+              {% set k = [] %}
+              {% if code in [95, 96, 99] %}{% set k = k + ['thunderstorm'] %}{% endif %}
+              {% if code in [71, 73, 75, 77, 85, 86] or snow > 0.2 %}{% set k = k + ['snow'] %}{% endif %}
+              {% if code in [56, 57, 66, 67] %}{% set k = k + ['freezing rain'] %}{% endif %}
+              {% if temp <= 1 and rain > 0.1 and code not in [56, 57, 66, 67] %}{% set k = k + ['ice risk'] %}{% endif %}
+              {% if code in [65, 82] or rain >= 5 %}{% set k = k + ['heavy rain'] %}{% endif %}
+              {% if code in [45, 48] or vis < 500 %}{% set k = k + ['fog'] %}{% endif %}
+              {% if gust >= 70 %}{% set k = k + ['strong wind'] %}{% endif %}
+              {% for x in k if x not in found.kinds %}{% set found.kinds = found.kinds + [x] %}{% endfor %}
+            {% endfor %}
+            {% for x in found.kinds %}
+              {% set ns.items = ns.items + [{'what': x, 'where': w.where, 'around': w.around}] %}
+            {% endfor %}
+          {% endfor %}
+        {% endif %}
         {{ ns.items }}
       cellmap: "{{ dict(zip(cells, cells)) }}"
       kinds: "{{ {0: 'unknown', 1: 'accident', 2: 'fog', 3: 'dangerous conditions', 4: 'rain', 5: 'ice', 6: 'slowdown', 7: 'lane closed', 8: 'road closed', 9: 'roadworks', 10: 'wind', 11: 'flooding', 14: 'broken down vehicle'} }}"
@@ -575,6 +643,8 @@ sequence:
             'warnings': route_warnings,
             'zones': zone_notes,
             'zones_checked': (zone_data is mapping and zone_data.elements is defined) if check_zones else none,
+            'weather': weather_notes if check_weather else none,
+            'weather_checked': weather_checked if check_weather else none,
             'incidents': incident_notes if has_key else none,
             'incidents_note': 'Only incidents within a few hundred meters of the route are listed, the closures first. The first ones are the most important.' if has_key else none,
             'incidents_total': (near | count) if has_key else none,

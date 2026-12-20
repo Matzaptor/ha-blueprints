@@ -34,7 +34,7 @@ Checked on 2026-12-20 against Home Assistant core (`services.yaml` of each integ
 | Alternative routes | yes, up to 3 routes, each with duration, distance, name and street names | unverified | asked for, none returned in our tests | |
 | Leave later, arrive by | `time_delta` is sent to Waze as `at` and changes the estimate (checked) | departure time; arrival time for transit only | no | |
 | Turn by turn | no, only route name and street names | no: the action answers only duration and distance | **built** ([Directions](directions_valhalla/)), in the language you choose | Waze or Google return the steps |
-| Incidents on the route | no | no | no | an integration exposes them, or we add TomTom or HERE traffic |
+| Incidents on the route | no | no | **built, optional**: roadworks, closed roads and accidents from TomTom, only if the user gives a free key ([Directions](directions_valhalla/)) | Waze or Google expose them |
 | Parking near a point | not a routing feature | Places API (key) | not a routing feature | see Places below |
 | Parking that accepts Telepass | not from a routing backend | not from a routing backend | not from a routing backend | the assistant's own web search and page reading can look it up; structured data would need open data or a public API |
 
@@ -62,9 +62,8 @@ up by the conversation agent with its own web search and page reading, on those 
 free spaces are rarely on a web page: do not promise them.
 
 **Order.** Built: [Travel time by road (Waze)](travel_time_waze/) and
-[Directions by road (Valhalla)](directions_valhalla/). Next: places near a point, then traffic delay
-in the Waze blueprint and incidents, then Google (vehicle and departure time), then starting the
-navigation.
+[Directions by road (Valhalla)](directions_valhalla/). Also built: [Places near a point](places_nearby/), traffic delay, weather and optional
+incidents. Next: Google (vehicle, departure time, toll price), then starting the navigation.
 
 ## Decisions
 
@@ -75,8 +74,12 @@ navigation.
   closed at some hours, restricted access near the start or the destination (built); traffic delay
   from Waze, roadworks, incidents, closed roads and bad weather (to do).
 - **Roadworks and incidents.** Waze's live map answers 403 to automated clients and its partner feed is
-  not public. The candidate is TomTom traffic incidents, with a free key that the user enters as an
-  input of the blueprint. HERE is the alternative.
+  not public; Google gives no list. TomTom traffic incidents are used **only if the user gives a free
+  key**, as an optional input: the community should not have to create one. Without it that part is
+  skipped. HERE is the alternative if someone wants it.
+- **Traffic delay** (built in the Waze blueprint): the estimate with live traffic against the one
+  without, on the same route. **Weather** (built in Directions): Open-Meteo at the destination and along
+  the route, at the time of passing.
 - **Starting the navigation, later.** When we build it, it stops one step before the guidance: the
   phone opens the app with the route shown and the person taps "Start". No automatic start. It
   replaces the user-specific scripts of the first users with a blueprint: person from the user who

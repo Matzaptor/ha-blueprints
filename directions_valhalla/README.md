@@ -23,6 +23,9 @@ The zones come from [OpenStreetMap](https://wiki.openstreetmap.org/wiki/Tag:boun
 how many are mapped depends on the city, so no warning does not prove there is no ZTL. The blueprint
 only warns, it does not route around the zones: with a permit, or when the zone is open, you may enter.
 
+- **Weather** at the destination and along the route, at the time you would pass: storms, snow, ice,
+  freezing rain, heavy rain, fog and strong wind, from [Open-Meteo](https://open-meteo.com/) with no
+  account. Turn it off with **Check the weather on the way**.
 - **Roadworks, closed roads and accidents** near the route, with where, the delay and until when, if you
   give a free [TomTom](https://my.tomtom.com/) key (see below). Without a key this part is skipped.
 
@@ -49,6 +52,8 @@ key and paste it in the **TomTom key** input of the script:
 3. Do not restrict the key to a website: Home Assistant calls TomTom from the server, not from a web page.
 4. Add the `tomtom_incidents` command of [rest_command.yaml](rest_command.yaml) too.
 
+The weather and the incidents ask only for the areas the route crosses, never for your name.
+
 The free plan has about 2,500 requests a day shared across TomTom's APIs. A question uses one request
 for every 80 km of route or so, at most six. Only the incidents within a few hundred meters of the route
 are listed, the closures first.
@@ -67,7 +72,7 @@ zones** in the script.
 ## Install
 
 1. Add the commands of [rest_command.yaml](rest_command.yaml) under `rest_command:` and reload them.
-   `tomtom_incidents` is needed only if you use the key.
+   `tomtom_incidents` is needed only if you use the key, `openmeteo_route_weather` only if you check the weather.
 2. Import the blueprint:
 
    [![Import the blueprint into your Home Assistant.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FMatzaptor%2Fha-blueprints%2Fblob%2Fmain%2Fdirections_valhalla%2Fdirections_valhalla.yaml)
