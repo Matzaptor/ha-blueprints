@@ -26,16 +26,16 @@ Checked on 2026-12-20 against Home Assistant core (`services.yaml` of each integ
 | Vehicle | car, taxi, motorcycle | driving, walking, bicycling; transit has its own action | car, bicycle, walking (docs) | |
 | Avoid tolls | yes | yes | yes (docs) | |
 | Avoid ferries | yes | yes | yes (docs) | |
-| Avoid highways | no | yes | yes (docs) | Waze adds an option |
-| Avoid unpaved roads (tracks) | no | no option seen | `use_tracks` (docs) | Waze or Google add an option |
+| Avoid highways | the library can (`AVOID_PRIMARIES`), the Home Assistant action does not pass it | yes | yes (docs) | Home Assistant exposes it |
+| Avoid unpaved roads (tracks) | always avoided: the library always sends `AVOID_TRAILS` | no option seen | `use_tracks` (docs) | Google adds an option |
 | Avoid or force a street by name | yes, include and exclude filters | no | no | |
-| Avoid limited traffic zones (ZTL) | no | no | only where OSM maps the access restriction (docs) | a backend exposes zone restrictions |
-| Alternative routes | the library can; whether the action returns them is unverified | unverified | yes (docs) | check the action response |
-| Leave later, arrive by | `time_delta` field, effect unverified | departure time; arrival time for transit only | no | |
+| Avoid limited traffic zones (ZTL) | the phone app has it; the library sends no such option, and whether the routing API accepts one is unknown | no | only where OSM maps the access restriction (docs) | Waze or Home Assistant expose it |
+| Alternative routes | yes, up to 3 routes, each with duration, distance, name and street names | unverified | yes (docs) | |
+| Leave later, arrive by | `time_delta` is sent to Waze as `at`; its effect on the estimate is unverified | departure time; arrival time for transit only | no | |
 | Turn by turn | no, only route name and street names | not in the action response | yes (docs) | Waze or Google return the steps |
 | Incidents on the route | no | no | no | an integration exposes them, or we add TomTom or HERE traffic |
-| Parking near a point | not a routing feature | Places API (key) | not a routing feature | |
-| Parking that accepts Telepass | no | no | no | open data or a public API appears |
+| Parking near a point | not a routing feature | Places API (key) | not a routing feature | see Places below |
+| Parking that accepts Telepass | not from a routing backend | not from a routing backend | not from a routing backend | the assistant's own web search and page reading can look it up; structured data would need open data or a public API |
 
 **Notes**
 
@@ -50,5 +50,14 @@ Checked on 2026-12-20 against Home Assistant core (`services.yaml` of each integ
 - ZTL: routing services mostly do not avoid them. At best a blueprint can warn when the destination
   is inside a zone we know of.
 
-**Order.** Waze first (traffic, no key), then parking near a point, then Google (vehicle and departure
-time), then Valhalla (every vehicle, directions), then traffic and incidents.
+## Places near a point
+
+**What we want.** "The nearest parking to X", fuel, pharmacies, and what is known about them. The
+blueprint returns the candidates near a point: name, coordinates, distance and whatever
+OpenStreetMap (Overpass, no key) has tagged, such as opening hours, fee, payment and capacity. The
+rest, such as prices, opening hours that are not tagged, or whether Telepass is accepted, is looked
+up by the conversation agent with its own web search and page reading, on those few places only. Live
+free spaces are rarely on a web page: do not promise them.
+
+**Order.** Waze first (traffic, up to 3 routes, no key), then places near a point, then Google
+(vehicle and departure time), then Valhalla (every vehicle, directions), then traffic and incidents.
