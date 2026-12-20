@@ -25,6 +25,10 @@ Home Assistant blueprints that give an LLM conversation agent new abilities thro
 
 Some blueprints need a few lines of YAML configuration: each folder says which.
 
+## Roadmap
+
+Ideas waiting for a backend to support them are in [ROADMAP.md](ROADMAP.md).
+
 ## Contributing
 
 Bug reports and ideas are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities
