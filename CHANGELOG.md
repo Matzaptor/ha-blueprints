@@ -8,6 +8,7 @@ All notable changes are documented here. The format follows
 ### Added
 
 - Travel time by road (Waze): time, distance and route with traffic, from a place or a person, with vehicle, tolls, ferries and a later departure.
+- Directions by road (Valhalla): main roads and turns by car, motorcycle, bicycle or on foot, with warnings for tolls, ferries and limited traffic zones (ZTL).
 
 ## [1.3.0] - 2026-12-20
 

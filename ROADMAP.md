@@ -29,10 +29,11 @@ Checked on 2026-12-20 against Home Assistant core (`services.yaml` of each integ
 | Avoid highways | the library can (`AVOID_PRIMARIES`), the Home Assistant action does not pass it | yes | yes (docs) | Home Assistant exposes it |
 | Avoid unpaved roads (tracks) | always avoided: the library always sends `AVOID_TRAILS` | no option seen | `use_tracks` (docs) | Google adds an option |
 | Avoid or force a street by name | yes, include and exclude filters | no | no | |
-| Avoid limited traffic zones (ZTL) | the phone app has it; the library sends no such option, and whether the routing API accepts one is unknown | no | only where OSM maps the access restriction (docs) | Waze or Home Assistant expose it |
-| Alternative routes | yes, up to 3 routes, each with duration, distance, name and street names | unverified | yes (docs) | |
+| Avoid limited traffic zones (ZTL) | the phone app has it; the routing API does not respect it (checked in Florence: routes to the centre enter the zone) | no | only where OSM maps the access restriction | Waze or Home Assistant expose it |
+| Warn about limited traffic and low emission zones | no | no | **built**: OpenStreetMap zones (Overpass) on the route and at the destination, with hours where tagged ([Directions](directions_valhalla/)) | |
+| Alternative routes | yes, up to 3 routes, each with duration, distance, name and street names | unverified | asked for, none returned in our tests | |
 | Leave later, arrive by | `time_delta` is sent to Waze as `at` and changes the estimate (checked) | departure time; arrival time for transit only | no | |
-| Turn by turn | no, only route name and street names | not in the action response | yes (docs) | Waze or Google return the steps |
+| Turn by turn | no, only route name and street names | no: the action answers only duration and distance | **built** ([Directions](directions_valhalla/)), in the language you choose | Waze or Google return the steps |
 | Incidents on the route | no | no | no | an integration exposes them, or we add TomTom or HERE traffic |
 | Parking near a point | not a routing feature | Places API (key) | not a routing feature | see Places below |
 | Parking that accepts Telepass | not from a routing backend | not from a routing backend | not from a routing backend | the assistant's own web search and page reading can look it up; structured data would need open data or a public API |
@@ -60,5 +61,26 @@ rest, such as prices, opening hours that are not tagged, or whether Telepass is 
 up by the conversation agent with its own web search and page reading, on those few places only. Live
 free spaces are rarely on a web page: do not promise them.
 
-**Order.** Waze first (built: [Travel time by road (Waze)](travel_time_waze/)), then places near a point, then Google
-(vehicle and departure time), then Valhalla (every vehicle, directions), then traffic and incidents.
+**Order.** Built: [Travel time by road (Waze)](travel_time_waze/) and
+[Directions by road (Valhalla)](directions_valhalla/). Next: places near a point, then traffic delay
+in the Waze blueprint and incidents, then Google (vehicle and departure time), then starting the
+navigation.
+
+## Decisions
+
+- **Limited traffic zones (ZTL): warn, do not avoid.** No backend we can reach from Home Assistant
+  avoids them. Real handling stays in the navigation app (Waze has "ZTL Pass"). The directions
+  blueprint warns from OpenStreetMap data; how many zones are mapped depends on the city.
+- **Warn about anything that can surprise on the way**, not only about zones: tolls, ferries, roads
+  closed at some hours, restricted access near the start or the destination (built); traffic delay
+  from Waze, roadworks, incidents, closed roads and bad weather (to do).
+- **Roadworks and incidents.** Waze's live map answers 403 to automated clients and its partner feed is
+  not public. The candidate is TomTom traffic incidents, with a free key that the user enters as an
+  input of the blueprint. HERE is the alternative.
+- **Starting the navigation, later.** When we build it, it stops one step before the guidance: the
+  phone opens the app with the route shown and the person taps "Start". No automatic start. It
+  replaces the user-specific scripts of the first users with a blueprint: person from the user who
+  asks, phone from the person, places by name.
+- **Public services.** Valhalla and Overpass are shared public servers: the blueprints use them with
+  moderation and say so. The main Overpass server asks automated clients to run their own; the
+  default is the OpenStreetMap France mirror, and the URLs can be changed.

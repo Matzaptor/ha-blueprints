@@ -1,0 +1,58 @@
+# Directions by road (Valhalla)
+
+Ask your assistant how to get somewhere: "how do I get to Florence?", "which roads to Naples without
+tolls?", "how do I walk to the station?". The answer has the main roads in order with the kilometers on
+each, the turns step by step (in your language) and a list of **warnings** about what to expect on the
+way.
+
+For how long a trip takes with live traffic use [Travel time by road (Waze)](../travel_time_waze/).
+
+## What it can do
+
+- **Directions** by car, motorcycle, bicycle or on foot, from where you are, from a place you name or
+  from where another person is now.
+- **Main roads** in order ("A13 for 105 km, then A1"), so the assistant can answer in one sentence
+  while you drive. The turn-by-turn steps are read a few at a time on request.
+- **Avoid** tolls, highways, ferries or unpaved roads, when you ask.
+- **Warnings** for the route:
+  - toll roads, ferries and roads closed at some hours (from Valhalla);
+  - **limited traffic zones (ZTL)** and **low emission zones** that the route enters or that contain the
+    destination, with their hours when OpenStreetMap has them.
+
+The zones come from [OpenStreetMap](https://wiki.openstreetmap.org/wiki/Tag:boundary%3Dlimited_traffic_zone):
+how many are mapped depends on the city, so no warning does not prove there is no ZTL. The blueprint
+only warns, it does not route around the zones: with a permit, or when the zone is open, you may enter.
+
+## Not included
+
+- **Traffic.** The minutes are those of an empty road. Use the Waze blueprint for traffic.
+- **Roadworks and incidents.** Not in this blueprint.
+
+## Requirements
+
+- An LLM-based conversation agent.
+- Two REST commands in your `configuration.yaml`, see [rest_command.yaml](rest_command.yaml). They use
+  two free public services, with no account or key:
+  - [Valhalla](https://valhalla.github.io/valhalla/) of the OpenStreetMap community, for the route;
+  - an [Overpass](https://wiki.openstreetmap.org/wiki/Overpass_API) mirror, for the zones.
+- To be recognized, each person needs their Home Assistant user linked in **Settings → People**.
+
+## Privacy
+
+Valhalla receives the coordinates of the start and of the destination, and Overpass those of the route
+and of the destination. When the trip starts from where you are, that is your position. If you do not
+want that, run your own Valhalla and Overpass and change the two URLs in `rest_command.yaml`. The public
+servers are shared: use them with moderation. If Overpass is busy, the directions still come, with a
+note that the zones could not be checked. To skip the zone check, turn off **Check limited traffic
+zones** in the script.
+
+## Install
+
+1. Add the two commands of [rest_command.yaml](rest_command.yaml) under `rest_command:` and reload them.
+2. Import the blueprint:
+
+   [![Import the blueprint into your Home Assistant.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FMatzaptor%2Fha-blueprints%2Fblob%2Fmain%2Fdirections_valhalla%2Fdirections_valhalla.yaml)
+
+3. Create a script from the blueprint, choose the language of the directions (`it-IT`, `en-US`...) and
+   the units, and save.
+4. Expose the script to Assist (**Settings → Voice assistants → Expose**).

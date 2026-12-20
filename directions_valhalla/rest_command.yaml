@@ -1,0 +1,19 @@
+# Add these two entries under `rest_command:` in your Home Assistant configuration, then reload the REST commands.
+# Both are free public services. To use your own servers, change the url lines.
+valhalla_route:
+  url: "https://valhalla1.openstreetmap.de/route"
+  method: post
+  content_type: "application/json"
+  payload: "{{ request | tojson }}"
+  headers:
+    User-Agent: "Home Assistant (ha-blueprints)"
+  timeout: 40
+
+overpass_query:
+  url: "https://overpass.openstreetmap.fr/api/interpreter"
+  method: post
+  content_type: "application/x-www-form-urlencoded"
+  payload: "data={{ query | urlencode }}"
+  headers:
+    User-Agent: "Home Assistant (ha-blueprints)"
+  timeout: 20

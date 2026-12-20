@@ -17,6 +17,7 @@ Home Assistant blueprints that give an LLM conversation agent new abilities thro
 | [Recent entity history](recent_entity_history/) | The same for the last days, with the built-in recorder. Administrators only | [Instructions](recent_entity_history/README.md#install) |
 | [Announce and notify](announce_and_notify/) | Tell people something for you, out loud on speakers and as a phone notification, with the sentence and the targets chosen by the assistant | [Instructions](announce_and_notify/README.md#install) |
 | [Travel time by road (Waze)](travel_time_waze/) | How long a trip takes by road with traffic, by car, taxi or motorcycle, avoiding tolls, leaving later, with alternatives. Needs the Waze Travel Time integration | [Instructions](travel_time_waze/README.md#install) |
+| [Directions by road (Valhalla)](directions_valhalla/) | Directions by road: main roads, turns and warnings for tolls, ferries and limited traffic zones (ZTL), by car, motorcycle, bicycle or on foot. Needs two REST commands | [Instructions](directions_valhalla/README.md#install) |
 
 ## Requirements
 
