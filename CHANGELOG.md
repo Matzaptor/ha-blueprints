@@ -5,6 +5,8 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-20
+
 ### Added
 
 - Announce and notify: the assistant writes a sentence and sends it to speakers and phones it chooses, with allow and block lists.
