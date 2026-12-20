@@ -32,6 +32,15 @@ blueprint:
       default: true
       selector:
         boolean:
+    tomtom_key:
+      name: TomTom key (optional)
+      description: With a free TomTom key the answer also lists roadworks, closed roads, accidents and
+        slowdowns near the route. Leave it empty to skip them. The key must not be restricted to a
+        website, because Home Assistant calls TomTom from the server.
+      default: ""
+      selector:
+        text:
+          type: password
 alias: Directions by road (Valhalla)
 icon: mdi:sign-direction
 mode: parallel
@@ -49,7 +58,9 @@ description: >-
   turn; give the steps only if they ask for them, a few at a time with from_step. Tell them every
   warning in one short sentence each, the zones with their hours: a limited traffic zone (ZTL) the route
   enters or that holds the destination is a fine if they are not allowed in, so say it clearly. If
-  zones_checked is false, say that zones could not be checked. The minutes have no traffic: use them
+  zones_checked is false, say that zones could not be checked. Tell the incidents too, the closed roads and the
+  roadworks first, with where, the delay and until when; if incidents_checked is false, say that incidents
+  could not be checked; if it is empty or missing, say nothing about incidents. The minutes have no traffic: use them
   only if asked. If measured_from is not "current position", name that place or person instead of "you";
   a person's name there is the person, never a town. If position_is_old is true, add that the position is
   not up to date and how old it is. If the answer is an error, say what is missing. Answer in the user's
@@ -156,6 +167,7 @@ variables:
   language: !input language
   units: !input units
   check_zones: !input check_zones
+  tomtom_key: !input tomtom_key
 sequence:
   - alias: Find who is asking
     variables:
@@ -350,13 +362,206 @@ sequence:
           {% set ns.items = ns.items + [{'kind': 'access_restrictions', 'note': 'Near the start or the destination the route had to ignore some access restrictions (private road, pedestrian area or limited traffic zone): check the last part of the way.'}] %}
         {% endfor %}
         {{ ns.items }}
-  - alias: Build the answer without the zones
+  - alias: Ask Valhalla for the shape of the route
+    enabled: "{{ check_zones or (tomtom_key | trim) != '' }}"
+    action: rest_command.valhalla_route
+    data:
+      request: >-
+        {{ dict(valhalla_request, format='osrm', shape_format='geojson') }}
+    response_variable: shape
+    continue_on_error: true
+  - alias: Prepare the zone and incident queries
+    variables:
+      pts: >-
+        {{ shape.content.routes[0].geometry.coordinates
+           if shape is defined and shape.content is mapping and shape.content.routes is defined else [] }}
+      stride: "{{ ([(pts | count / 5000) | round(0, 'ceil'), 1] | max) | int }}"
+      thin: "{{ (pts[::stride] + [pts[-1]]) if pts else [] }}"
+      overpass_coords: >-
+        {% set step = ([(thin | count / 400) | round(0, 'ceil'), 1] | max) | int %}
+        {% set ns = namespace(items=[]) %}
+        {% for p in thin[::step] %}{% set ns.items = ns.items + ['%.5f,%.5f' | format(p[1], p[0])] %}{% endfor %}
+        {{ ns.items | join(',') }}
+      boundaries: '["boundary"~"^(limited_traffic_zone|low_emission_zone)$"]'
+      zone_query: >-
+        [out:json][timeout:12];is_in({{ '%.5f,%.5f' | format(target.point[0] | float, target.point[1] | float) }})->.a;(rel(pivot.a){{ boundaries }};{{ ('rel(around:40,' ~ overpass_coords ~ ')' ~ boundaries ~ ';') if overpass_coords | length > 0 else '' }});out tags;
+      cell: 0.0015
+      cells: >-
+        {% set ns = namespace(items=[]) %}
+        {% for i in range(thin | count) %}
+          {% set b = thin[i] %}
+          {% set a = thin[i - 1] if i > 0 else b %}
+          {% set n = ([((b[0] - a[0]) | abs / cell) | round(0, 'ceil'), ((b[1] - a[1]) | abs / cell) | round(0, 'ceil'), 1] | max) | int %}
+          {% for k in range(1, n + 1) %}
+            {% set x = a[0] + (b[0] - a[0]) * k / n %}{% set y = a[1] + (b[1] - a[1]) * k / n %}
+            {% set ns.items = ns.items + [((x / cell) | round(0, 'floor') | int) ~ ':' ~ ((y / cell) | round(0, 'floor') | int)] %}
+          {% endfor %}
+        {% endfor %}
+        {{ ns.items | unique | list }}
+      chunks: >-
+        {% set ns = namespace(items=[], x0=none, x1=none, y0=none, y1=none) %}
+        {% for p in thin %}
+          {% if ns.x0 is none %}
+            {% set ns.x0 = p[0] %}{% set ns.x1 = p[0] %}{% set ns.y0 = p[1] %}{% set ns.y1 = p[1] %}
+          {% elif ([ns.x1, p[0]] | max) - ([ns.x0, p[0]] | min) > 0.8 or ([ns.y1, p[1]] | max) - ([ns.y0, p[1]] | min) > 0.6 %}
+            {% set ns.items = ns.items + ['%.4f,%.4f,%.4f,%.4f' | format(ns.x0 - 0.01, ns.y0 - 0.01, ns.x1 + 0.01, ns.y1 + 0.01)] %}
+            {% set ns.x0 = p[0] %}{% set ns.x1 = p[0] %}{% set ns.y0 = p[1] %}{% set ns.y1 = p[1] %}
+          {% else %}
+            {% set ns.x0 = [ns.x0, p[0]] | min %}{% set ns.x1 = [ns.x1, p[0]] | max %}
+            {% set ns.y0 = [ns.y0, p[1]] | min %}{% set ns.y1 = [ns.y1, p[1]] | max %}
+          {% endif %}
+        {% endfor %}
+        {% if ns.x0 is not none %}
+          {% set ns.items = ns.items + ['%.4f,%.4f,%.4f,%.4f' | format(ns.x0 - 0.01, ns.y0 - 0.01, ns.x1 + 0.01, ns.y1 + 0.01)] %}
+        {% endif %}
+        {{ ns.items[:6] }}
+      incident_fields: >-
+        {incidents{geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,events{description},startTime,endTime,from,to,length,delay,roadNumbers}}}
+  - alias: Ask Overpass about zones at the destination and along the route
+    enabled: "{{ check_zones }}"
+    action: rest_command.overpass_query
+    data:
+      query: "{{ zone_query }}"
+    response_variable: zones
+    continue_on_error: true
+  - alias: Ask TomTom about incidents, part 1 of the route
+    enabled: "{{ (tomtom_key | trim) != '' and chunks | count > 0 }}"
+    action: rest_command.tomtom_incidents
+    data:
+      key: "{{ tomtom_key | trim }}"
+      bbox: "{{ chunks[0] if chunks | count > 0 else '' }}"
+      language: "{{ language }}"
+      fields: "{{ incident_fields | trim }}"
+    response_variable: incidents0
+    continue_on_error: true
+  - alias: Ask TomTom about incidents, part 2 of the route
+    enabled: "{{ (tomtom_key | trim) != '' and chunks | count > 1 }}"
+    action: rest_command.tomtom_incidents
+    data:
+      key: "{{ tomtom_key | trim }}"
+      bbox: "{{ chunks[1] if chunks | count > 1 else '' }}"
+      language: "{{ language }}"
+      fields: "{{ incident_fields | trim }}"
+    response_variable: incidents1
+    continue_on_error: true
+  - alias: Ask TomTom about incidents, part 3 of the route
+    enabled: "{{ (tomtom_key | trim) != '' and chunks | count > 2 }}"
+    action: rest_command.tomtom_incidents
+    data:
+      key: "{{ tomtom_key | trim }}"
+      bbox: "{{ chunks[2] if chunks | count > 2 else '' }}"
+      language: "{{ language }}"
+      fields: "{{ incident_fields | trim }}"
+    response_variable: incidents2
+    continue_on_error: true
+  - alias: Ask TomTom about incidents, part 4 of the route
+    enabled: "{{ (tomtom_key | trim) != '' and chunks | count > 3 }}"
+    action: rest_command.tomtom_incidents
+    data:
+      key: "{{ tomtom_key | trim }}"
+      bbox: "{{ chunks[3] if chunks | count > 3 else '' }}"
+      language: "{{ language }}"
+      fields: "{{ incident_fields | trim }}"
+    response_variable: incidents3
+    continue_on_error: true
+  - alias: Ask TomTom about incidents, part 5 of the route
+    enabled: "{{ (tomtom_key | trim) != '' and chunks | count > 4 }}"
+    action: rest_command.tomtom_incidents
+    data:
+      key: "{{ tomtom_key | trim }}"
+      bbox: "{{ chunks[4] if chunks | count > 4 else '' }}"
+      language: "{{ language }}"
+      fields: "{{ incident_fields | trim }}"
+    response_variable: incidents4
+    continue_on_error: true
+  - alias: Ask TomTom about incidents, part 6 of the route
+    enabled: "{{ (tomtom_key | trim) != '' and chunks | count > 5 }}"
+    action: rest_command.tomtom_incidents
+    data:
+      key: "{{ tomtom_key | trim }}"
+      bbox: "{{ chunks[5] if chunks | count > 5 else '' }}"
+      language: "{{ language }}"
+      fields: "{{ incident_fields | trim }}"
+    response_variable: incidents5
+    continue_on_error: true
+  - alias: Turn the answers into notes
+    variables:
+      zone_data: >-
+        {{ zones.content if zones is defined and zones.content is mapping
+           else (zones.content | from_json(default={}) if zones is defined and zones.status == 200 else none) }}
+      zone_notes: >-
+        {% set ns = namespace(items=[], seen=[]) %}
+        {% for e in zone_data.elements if zone_data is mapping and zone_data.elements is defined %}
+          {% set t = e.tags %}
+          {% set label = t.get('name') or t.get('ref') or 'zone' %}
+          {% set hours = t.get('vehicle:conditional') or t.get('access:conditional') or t.get('motor_vehicle:conditional') or t.get('opening_hours') or '' %}
+          {% if label not in ns.seen %}
+            {% set ns.seen = ns.seen + [label] %}
+            {% set ns.items = ns.items + [{
+              'kind': 'low_emission_zone' if t.get('boundary') == 'low_emission_zone' else 'limited_traffic_zone',
+              'name': label, 'restriction': hours,
+              'where': 'the route enters it or the destination is inside it'}] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.items }}
+      cellmap: "{{ dict(zip(cells, cells)) }}"
+      kinds: "{{ {0: 'unknown', 1: 'accident', 2: 'fog', 3: 'dangerous conditions', 4: 'rain', 5: 'ice', 6: 'slowdown', 7: 'lane closed', 8: 'road closed', 9: 'roadworks', 10: 'wind', 11: 'flooding', 14: 'broken down vehicle'} }}"
+      severities: "{{ ['unknown', 'minor', 'moderate', 'major', 'closure'] }}"
+      parts: >-
+        {% set ns = namespace(items=[]) %}
+        {% for r in [incidents0, incidents1, incidents2, incidents3, incidents4, incidents5] if r is defined %}
+          {% set ns.items = ns.items + [r.content if r.content is mapping else (r.content | from_json(default=none) if r.status == 200 else none)] %}
+        {% endfor %}
+        {{ ns.items }}
+      incidents_asked: "{{ parts | count }}"
+      incidents_ok: "{{ (parts | select('mapping') | selectattr('incidents', 'defined') | list | count) == (parts | count) }}"
+      near: >-
+        {% set ns = namespace(items=[], seen=[]) %}
+        {% for d in parts if d is mapping and d.incidents is defined %}
+          {% for e in d.incidents %}
+            {% set g = e.geometry.coordinates if e.geometry is defined else [] %}
+            {% set vs = ([g] if g and g[0] is number else g) %}
+            {% set sub = ([(vs | count / 15) | round(0, 'ceil'), 1] | max) | int %}
+            {% set hit = namespace(v=false) %}
+            {% for v in vs[::sub] %}
+              {% set ix = (v[0] / cell) | round(0, 'floor') | int %}
+              {% set iy = (v[1] / cell) | round(0, 'floor') | int %}
+              {% for dx in [-1, 0, 1] %}{% for dy in [-1, 0, 1] %}
+                {% if ((ix + dx) ~ ':' ~ (iy + dy)) in cellmap %}{% set hit.v = true %}{% endif %}
+              {% endfor %}{% endfor %}
+            {% endfor %}
+            {% set pr = e.properties %}
+            {% set uid = ([pr.from | default('', true), pr.to | default('', true)] | sort | join('|')) ~ '|' ~ (pr.iconCategory | string) %}
+            {% if hit.v and uid not in ns.seen %}
+              {% set ns.seen = ns.seen + [uid] %}
+              {% set mag = pr.magnitudeOfDelay | default(0, true) | int %}
+              {% set rank = 5 if pr.iconCategory == 8 else (4 if pr.iconCategory in [1, 9, 7] else mag) %}
+              {% set ns.items = ns.items + [[rank, {
+                'type': kinds.get(pr.iconCategory | int, 'unknown'),
+                'severity': severities[mag] if mag < 5 else 'unknown',
+                'from': pr.from | default(none),
+                'to': pr.to | default(none),
+                'roads': pr.roadNumbers | default([], true),
+                'description': (pr.events | default([], true) | map(attribute='description') | list | join(', ')),
+                'delay_minutes': ((pr.delay | float / 60) | round(0) | int) if pr.delay else none,
+                'length_m': pr.length | default(none),
+                'until': pr.endTime | default(none)}]] %}
+            {% endif %}
+          {% endfor %}
+        {% endfor %}
+        {{ ns.items | sort(attribute='0', reverse=true) }}
+      incident_notes: >-
+        {% set ns = namespace(items=[]) %}
+        {% for pair in near[:8] %}{% set ns.items = ns.items + [pair[1]] %}{% endfor %}
+        {{ ns.items }}
+  - alias: Build the answer
     variables:
       age: >-
         {% set tracker = state_attr(asker, 'source') if asker else none %}
         {{ (now() - states[tracker].last_reported).total_seconds() | round
            if tracker and states[tracker] and start.from == 'current position' else none }}
-      answer: >-
+      has_key: "{{ (tomtom_key | trim) != '' }}"
+      result: >-
         {{ {'destination': target.label,
             'measured_from': start.from,
             'vehicle': vehicle | default('car', true),
@@ -368,67 +573,14 @@ sequence:
             'total_steps': maneuvers | count,
             'next_from_step': first_step + 12 if maneuvers | count > first_step + 12 else none,
             'warnings': route_warnings,
-            'zones': [],
-            'zones_checked': none,
+            'zones': zone_notes,
+            'zones_checked': (zone_data is mapping and zone_data.elements is defined) if check_zones else none,
+            'incidents': incident_notes if has_key else none,
+            'incidents_note': 'Only incidents within a few hundred meters of the route are listed, the closures first. The first ones are the most important.' if has_key else none,
+            'incidents_total': (near | count) if has_key else none,
+            'incidents_checked': (incidents_ok and incidents_asked > 0) if has_key else none,
             'position_is_old': age is not none and age > 60,
             'position_age_seconds': age} }}
-  - alias: Check the limited traffic and low emission zones
-    if:
-      - condition: template
-        value_template: "{{ check_zones }}"
-    then:
-      - alias: Ask Valhalla for the shape of the route
-        action: rest_command.valhalla_route
-        data:
-          request: >-
-            {{ dict(valhalla_request, format='osrm', shape_format='geojson') }}
-        response_variable: shape
-        continue_on_error: true
-      - alias: Prepare the zone queries
-        variables:
-          coords: >-
-            {% set pts = shape.content.routes[0].geometry.coordinates
-                 if shape is defined and shape.content is mapping and shape.content.routes is defined else [] %}
-            {% set step = ([(pts | count / 400) | round(0, 'ceil'), 1] | max) | int %}
-            {% set ns = namespace(items=[]) %}
-            {% for p in pts[::step] %}{% set ns.items = ns.items + ['%.5f,%.5f' | format(p[1], p[0])] %}{% endfor %}
-            {{ ns.items | join(',') }}
-          boundaries: '["boundary"~"^(limited_traffic_zone|low_emission_zone)$"]'
-          zone_query: >-
-            [out:json][timeout:12];is_in({{ '%.5f,%.5f' | format(target.point[0] | float, target.point[1] | float) }})->.a;(rel(pivot.a){{ boundaries }};{{ ('rel(around:40,' ~ coords ~ ')' ~ boundaries ~ ';') if coords | length > 0 else '' }});out tags;
-      - alias: Ask Overpass about zones at the destination and along the route
-        action: rest_command.overpass_query
-        data:
-          query: "{{ zone_query }}"
-        response_variable: zones
-        continue_on_error: true
-      - alias: Turn the answers into notes
-        variables:
-          zone_data: >-
-            {{ zones.content if zones is defined and zones.content is mapping
-               else (zones.content | from_json(default={}) if zones is defined and zones.status == 200 else none) }}
-          zone_notes: >-
-            {% set ns = namespace(items=[], seen=[]) %}
-            {% for e in zone_data.elements if zone_data is mapping and zone_data.elements is defined %}
-              {% set t = e.tags %}
-              {% set label = t.get('name') or t.get('ref') or 'zone' %}
-              {% set hours = t.get('vehicle:conditional') or t.get('access:conditional') or t.get('motor_vehicle:conditional') or t.get('opening_hours') or '' %}
-              {% if label not in ns.seen %}
-                {% set ns.seen = ns.seen + [label] %}
-                {% set ns.items = ns.items + [{
-                  'kind': 'low_emission_zone' if t.get('boundary') == 'low_emission_zone' else 'limited_traffic_zone',
-                  'name': label, 'restriction': hours,
-                  'where': 'the route enters it or the destination is inside it'}] %}
-              {% endif %}
-            {% endfor %}
-            {{ ns.items }}
-          checked: >-
-            {{ zone_data is mapping and zone_data.elements is defined }}
-          result: "{{ dict(answer, zones=zone_notes, zones_checked=checked) }}"
-      - stop: Done
-        response_variable: result
   - alias: Return the answer
-    variables:
-      result: "{{ answer }}"
-  - stop: Done
+    stop: Done
     response_variable: result

@@ -17,3 +17,11 @@ overpass_query:
   headers:
     User-Agent: "Home Assistant (ha-blueprints)"
   timeout: 20
+
+# Optional: only for the TomTom key input of the script (roadworks, closed roads, accidents).
+tomtom_incidents:
+  url: "https://api.tomtom.com/traffic/services/5/incidentDetails?key={{ key | urlencode }}&bbox={{ bbox }}&fields={{ fields | urlencode }}&language={{ language | default('en-GB') }}&timeValidityFilter=present"
+  method: get
+  headers:
+    User-Agent: "Home Assistant (ha-blueprints)"
+  timeout: 20
