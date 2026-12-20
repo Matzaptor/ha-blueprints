@@ -1,0 +1,160 @@
+blueprint:
+  name: Entity history
+  description: Lets an LLM conversation agent answer questions about the past of any entity, such as
+    "what was the temperature yesterday evening?" or "when was the garage door last opened?". Needs the
+    HA External Recorder integration (ha_recorder_ext) 2.6.0 or later. Expose the script to Assist.
+  domain: script
+  author: Matzaptor
+  source_url: https://github.com/Matzaptor/ha-blueprints/blob/main/entity_history/entity_history.yaml
+alias: Entity history
+icon: mdi:history
+mode: parallel
+description: >-
+  Past states of an entity: what it was at a given time, when it changed, how long it stayed in each
+  state, and min, max and average for numbers. Use it for questions about the past, e.g. "what was the
+  living room temperature yesterday evening?", "when was the garage door last opened?", "how long was
+  the light on on the 3rd?". Never use it for the current state. Pass the entity by the name the user
+  says, and its area if several entities share the name; you do not need its entity_id. Pass start and
+  end as local date-times, "YYYY-MM-DD HH:MM:SS", worked out from today's date; a date without a year is the most recent one in the past. For a whole day, start
+  is that day at 00:00:00 and end is the next day at 00:00:00; leave end out for "until now". The start
+  cannot be in the future. Ask for the smallest period that answers the question: long ones are slow.
+  The answer lists the changes oldest first, each valid from start to end, in local time, and a summary
+  of the whole period (first and last value; for numbers min, max and time_weighted_average; for other
+  values the seconds spent in each). When the summary is enough, answer from it. If next_start is
+  present the list is cut: call again with start set to next_start only if you need the rest, and keep
+  the summary and total of the first call, because on later pages they cover only what is left. If
+  candidates are returned, ask the user which entity they mean. Answer in the user's language with a
+  short sentence, in local times, with the unit.
+fields:
+  entity:
+    name: Entity
+    description: Name of the entity as the user says it, or its entity_id
+    example: Living room temperature
+    required: true
+    selector:
+      text:
+  area:
+    name: Area
+    description: Only if several entities share the name. The room or area the user mentions.
+    example: Garage
+    required: false
+    selector:
+      text:
+  start:
+    name: Start
+    description: Start of the period, local time, "YYYY-MM-DD HH:MM:SS". A date alone means 00:00:00.
+    example: "2026-12-03 00:00:00"
+    required: true
+    selector:
+      text:
+  end:
+    name: End
+    description: End of the period, local time, "YYYY-MM-DD HH:MM:SS". Leave it out for "until now".
+    example: "2026-12-04 00:00:00"
+    required: false
+    selector:
+      text:
+  limit:
+    name: Limit
+    description: The most changes to return in one answer. The summary always covers the whole period.
+    default: 300
+    required: false
+    selector:
+      number:
+        min: 1
+        max: 1000
+        mode: box
+sequence:
+  - alias: Stop if the HA External Recorder is not set up
+    if:
+      - condition: template
+        value_template: "{{ integration_entities('ha_recorder_ext') | count == 0 }}"
+    then:
+      - variables:
+          result:
+            error: This script needs the HA External Recorder integration (ha_recorder_ext 2.6.0 or later), which is not set up.
+      - stop: Integration missing
+        response_variable: result
+  - alias: Find the entity
+    variables:
+      matches: >-
+        {% set wanted = entity | string | lower | trim %}
+        {% set words = wanted.split() %}
+        {% set wanted_area = area | default('', true) | string | lower | trim %}
+        {% set ns = namespace(by_id=[], by_name=[], by_words=[]) %}
+        {% for s in states %}
+          {% set where = (area_name(s.entity_id) or '') | lower %}
+          {% if s.entity_id == wanted %}
+            {% set ns.by_id = ns.by_id + [s.entity_id] %}
+          {% elif not wanted_area or wanted_area in where %}
+            {% if s.name | lower == wanted %}
+              {% set ns.by_name = ns.by_name + [s.entity_id] %}
+            {% elif words and (words | select('in', (s.name | lower) ~ ' ' ~ where) | list | count) == (words | count) %}
+              {% set ns.by_words = ns.by_words + [s.entity_id] %}
+            {% endif %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.by_id or ns.by_name or ns.by_words }}
+  - alias: Stop if the entity is unknown or ambiguous
+    if:
+      - condition: template
+        value_template: "{{ matches | count != 1 }}"
+    then:
+      - variables:
+          result:
+            error: >-
+              {% if matches | count == 0 %}No entity matches "{{ entity }}". Try another name or ask the user.
+              {% else %}{{ matches | count }} entities match "{{ entity }}". Ask the user which one, or pass the area.{% endif %}
+            candidates: >-
+              {% set ns = namespace(items=[]) %}
+              {% for e in matches[:12] %}
+                {% set ns.items = ns.items + [{'name': state_attr(e, 'friendly_name'), 'area': area_name(e), 'entity_id': e, 'state': states(e)}] %}
+              {% endfor %}
+              {{ ns.items }}
+      - stop: Entity not found
+        response_variable: result
+  - alias: Prepare the request
+    variables:
+      target: "{{ matches[0] }}"
+      range_start: >-
+        {% set v = start | string | trim %}{{ v ~ ' 00:00:00' if v | length == 10 else v }}
+      range_end: >-
+        {% set v = end | default('', true) | string | trim %}
+        {{ now().strftime('%Y-%m-%d %H:%M:%S') if not v else (v ~ ' 00:00:00' if v | length == 10 else v) }}
+  - alias: Read the history
+    action: ha_recorder_ext.get_history
+    data:
+      entity_id: "{{ target }}"
+      start_time: "{{ range_start }}"
+      end_time: "{{ range_end }}"
+      limit: "{{ [[limit | default(300, true) | int, 1] | max, 1000] | min }}"
+    response_variable: history
+  - alias: Build the answer
+    variables:
+      changes: >-
+        {% set ns = namespace(items=[]) %}
+        {% for i in history['items'] %}
+          {% set ns.items = ns.items + [{
+            'start': as_local(as_datetime(i.start)).strftime('%Y-%m-%d %H:%M'),
+            'end': as_local(as_datetime(i.end)).strftime('%Y-%m-%d %H:%M'),
+            'state': i.state}] %}
+        {% endfor %}
+        {{ ns.items }}
+      result: >-
+        {% set r = {
+          'entity': state_attr(target, 'friendly_name'),
+          'entity_id': target,
+          'period': {'from': as_local(as_datetime(range_start)).strftime('%Y-%m-%d %H:%M'),
+                     'to': as_local(as_datetime(range_end)).strftime('%Y-%m-%d %H:%M')},
+          'unit': state_attr(target, 'unit_of_measurement'),
+          'total': history.total,
+          'shown': changes | count,
+          'summary': history.summary,
+          'changes': changes} %}
+        {% if history.next_start is defined %}
+          {{ dict(r, next_start=history.next_start,
+                  note='More changes follow. Call again with start=next_start only if needed. On later pages total and summary cover only the rest of the period.') }}
+        {% else %}{{ r }}{% endif %}
+  - alias: Return the answer
+    stop: Done
+    response_variable: result

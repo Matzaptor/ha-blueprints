@@ -12,6 +12,9 @@ Home Assistant blueprints that give an LLM conversation agent new abilities thro
 | [Weather by city](weather_by_city/) | Current weather and forecast for any city in the world | [Instructions](weather_by_city/README.md#install) |
 | [Distance to a place](distance_to_place/) | How far a place is from you, or between two places | [Instructions](distance_to_place/README.md#install) |
 | [List batteries](list_batteries/) | Which devices are running out of battery | [Instructions](list_batteries/README.md#install) |
+| [Entity history](entity_history/) | States of any entity in the past, with a summary of the period. Needs [HA External Recorder](https://github.com/Matzaptor/ha-recorder-ext) | [Instructions](entity_history/README.md#install) |
+| [Entity attribute history](entity_attribute_history/) | Past values of an attribute, such as a thermostat's current temperature. Needs HA External Recorder | [Instructions](entity_attribute_history/README.md#install) |
+| [Recent entity history](recent_entity_history/) | The same for the last days, with the built-in recorder. Administrators only | [Instructions](recent_entity_history/README.md#install) |
 
 ## Requirements
 
