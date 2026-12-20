@@ -5,6 +5,16 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-20
+
+### Added
+
+- Travel time by road (Waze): time, distance and route with traffic, from a place or a person, with vehicle, tolls, ferries, a later departure and the delay caused by traffic.
+- Directions by road (Valhalla): main roads and turns by car, motorcycle, bicycle or on foot, with warnings for tolls, ferries and limited traffic zones (ZTL), weather along the way, and with a free TomTom key for roadworks, closed roads and accidents.
+- Travel time (Google): time, distance and route with traffic by car, motorcycle, walking, bicycle or public transport, from a place or a person, with tolls, highways, ferries and a later departure.
+- Show a route on the phone: opens the route in Google Maps, Apple Maps or Waze on the phone of whoever asks, and they tap Start.
+- Places near a point: parking, fuel, charging, pharmacies and more, with fee, hours, capacity and Telepass where OpenStreetMap has them.
+
 ## [1.3.0] - 2026-12-20
 
 ### Added

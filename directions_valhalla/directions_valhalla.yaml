@@ -1,0 +1,657 @@
+blueprint:
+  name: Directions by road (Valhalla)
+  description: >-
+    Lets an LLM conversation agent give directions by road, such as "how do I get to Florence?", with the main roads and the turns, and warn about what to expect on the way: tolls, ferries, limited traffic zones (ZTL) and low emission zones. Uses the OpenStreetMap routing of Valhalla, with no account and no traffic. Needs two REST commands. Expose the script to Assist.
+  domain: script
+  author: Matzaptor
+  source_url: https://github.com/Matzaptor/ha-blueprints/blob/main/directions_valhalla/directions_valhalla.yaml
+  input:
+    language:
+      name: Language of the directions
+      description: Valhalla language code of the turn instructions, such as en-US, it-IT, de-DE, fr-FR or
+        es-ES.
+      default: en-US
+      selector:
+        text:
+    units:
+      name: Units
+      description: Distances in kilometers or miles.
+      default: metric
+      selector:
+        select:
+          options:
+            - label: Kilometers
+              value: metric
+            - label: Miles
+              value: imperial
+    check_zones:
+      name: Check limited traffic zones
+      description: Looks in OpenStreetMap, through Overpass, for limited traffic zones (ZTL) and low
+        emission zones that the route enters or that contain the destination. Needs the overpass_query
+        REST command. If Overpass does not answer, the directions still come, with a note.
+      default: true
+      selector:
+        boolean:
+    check_weather:
+      name: Check the weather on the way
+      description: Looks for storms, snow, ice, fog, heavy rain and strong wind at the destination and along
+        the route, at the time you would pass. Uses Open-Meteo, with no account. Needs the
+        openmeteo_route_weather REST command.
+      default: true
+      selector:
+        boolean:
+    tomtom_key:
+      name: TomTom key (optional)
+      description: With a free TomTom key the answer also lists roadworks, closed roads, accidents and
+        slowdowns near the route. Leave it empty to skip them. The key only needs the Traffic API
+        (Traffic Incident Details) and must not be restricted to a website, because
+        Home Assistant calls TomTom from the server.
+      default: ""
+      selector:
+        text:
+          type: password
+alias: Directions by road (Valhalla)
+icon: mdi:sign-direction
+mode: parallel
+description: >-
+  Directions by road: the main roads with the kilometers on each, the turns, and what to expect on the
+  way. Use it for "how do I get to Florence?", "which roads do I take to go to Naples?", "what is the
+  way to the hospital?". For how long it takes with traffic use the travel time script. Without origin
+  it starts from where the person asking is. If they name a starting point, always pass it as origin,
+  "home" included, or the name of a person to start from where that person is now. Always pass the
+  coordinates of towns, motorway exits and addresses, for destination and origin (for an exit, those of
+  the town it is named after); for the user's own places (home, work...) and for people pass only the
+  name. Pass vehicle only if they say it: car by default, motorcycle, bicycle or walking. Set avoid_tolls,
+  avoid_highways, avoid_ferries or avoid_unpaved only if they ask. They may be driving: do not read
+  every step. Say the main roads in order with their kilometers, "A13 for 120 km, then A1", and the first
+  turn; give the steps only if they ask for them, a few at a time with from_step. Tell them every
+  warning in one short sentence each, the zones with their hours: a limited traffic zone (ZTL) the route
+  enters or that holds the destination is a fine if they are not allowed in, so say it clearly. If
+  zones_checked is false, say that zones could not be checked. Tell the weather too, from weather: what, where and when, only if there is something; if weather_checked is false, say nothing about it. Tell the incidents too, the closed roads and the
+  roadworks first, with where, the delay and until when; if incidents_checked is false, say that incidents
+  could not be checked; if it is empty or missing, say nothing about incidents. The minutes have no traffic: use them
+  only if asked. If measured_from is not "current position", name that place or person instead of "you";
+  a person's name there is the person, never a town. If position_is_old is true, add that the position is
+  not up to date and how old it is. If the answer is an error, say what is missing. Answer in the user's
+  language.
+fields:
+  destination:
+    name: Destination
+    description: Town, motorway exit, address, one of the user's places or the name of a person
+    example: Firenze Sud
+    required: true
+    selector:
+      text:
+  destination_latitude:
+    name: Destination latitude
+    description: Decimal degrees. Always pass it unless the destination is one of the user's places or a person.
+    required: false
+    selector:
+      number:
+        min: -90
+        max: 90
+        step: any
+        mode: box
+  destination_longitude:
+    name: Destination longitude
+    description: Decimal degrees. Always pass it unless the destination is one of the user's places or a person.
+    required: false
+    selector:
+      number:
+        min: -180
+        max: 180
+        step: any
+        mode: box
+  origin:
+    name: Origin
+    description: Only if the user says where to start from, or whose position to start from. Omit it to use where they are.
+    required: false
+    selector:
+      text:
+  origin_latitude:
+    name: Origin latitude
+    description: Decimal degrees. Always pass it with an origin that is not one of the user's places or a person.
+    required: false
+    selector:
+      number:
+        min: -90
+        max: 90
+        step: any
+        mode: box
+  origin_longitude:
+    name: Origin longitude
+    description: Decimal degrees. Always pass it with an origin that is not one of the user's places or a person.
+    required: false
+    selector:
+      number:
+        min: -180
+        max: 180
+        step: any
+        mode: box
+  vehicle:
+    name: Vehicle
+    description: Only if the user says it. Car by default.
+    required: false
+    selector:
+      select:
+        options:
+          - car
+          - motorcycle
+          - bicycle
+          - walking
+  avoid_tolls:
+    name: Avoid tolls
+    description: Only if the user asks to avoid toll roads
+    required: false
+    selector:
+      boolean:
+  avoid_highways:
+    name: Avoid highways
+    description: Only if the user asks to avoid highways
+    required: false
+    selector:
+      boolean:
+  avoid_ferries:
+    name: Avoid ferries
+    description: Only if the user asks to avoid ferries
+    required: false
+    selector:
+      boolean:
+  avoid_unpaved:
+    name: Avoid unpaved roads
+    description: Only if the user asks to avoid unpaved roads and tracks
+    required: false
+    selector:
+      boolean:
+  from_step:
+    name: From step
+    description: Only to read more steps, using the next_from_step of the previous answer. Omit for the first steps.
+    required: false
+    selector:
+      number:
+        min: 0
+        max: 5000
+        mode: box
+variables:
+  language: !input language
+  units: !input units
+  check_zones: !input check_zones
+  tomtom_key: !input tomtom_key
+  check_weather: !input check_weather
+sequence:
+  - alias: Find who is asking
+    variables:
+      asker: >-
+        {% set found = states.person
+             | selectattr('attributes.user_id', 'defined')
+             | selectattr('attributes.user_id', 'eq', context.user_id)
+             | list if context.user_id else [] %}
+        {{ found[0].entity_id if found else none }}
+  - alias: Locate the destination and the requested origin
+    variables:
+      asked_at: "{{ now().isoformat() }}"
+      has_origin: "{{ origin is defined and origin is not none and origin | trim != '' }}"
+      target: >-
+        {% set wanted = destination | lower | trim %}
+        {% set words = wanted.split() %}
+        {% set ns = namespace(point=none, label=none) %}
+        {% for z in states.zone if z.name | lower == wanted or (wanted == 'home' and z.entity_id == 'zone.home') %}
+          {% set ns.point = [z.attributes.latitude, z.attributes.longitude] %}{% set ns.label = z.name %}
+        {% endfor %}
+        {% if not ns.point and destination_latitude is not defined %}
+          {% for p in states.person
+             if p.attributes.latitude is number and words
+                and (words | select('in', p.name | lower) | list | count) == (words | count) %}
+            {% set ns.point = [p.attributes.latitude, p.attributes.longitude] %}{% set ns.label = p.name.split()[0] %}
+          {% endfor %}
+        {% endif %}
+        {% if not ns.point and destination_latitude is defined and destination_longitude is defined %}
+          {% set ns.point = [destination_latitude, destination_longitude] %}{% set ns.label = destination %}
+        {% endif %}
+        {{ {'point': ns.point, 'label': ns.label} if ns.point else none }}
+      requested: >-
+        {% set wanted = origin | default('', true) | lower | trim %}
+        {% set words = wanted.split() %}
+        {% set ns = namespace(point=none, label=none) %}
+        {% for z in states.zone if wanted and (z.name | lower == wanted or (wanted == 'home' and z.entity_id == 'zone.home')) %}
+          {% set ns.point = [z.attributes.latitude, z.attributes.longitude] %}{% set ns.label = z.name %}
+        {% endfor %}
+        {% if wanted and not ns.point and origin_latitude is not defined %}
+          {% for p in states.person
+             if p.attributes.latitude is number and words
+                and (words | select('in', p.name | lower) | list | count) == (words | count) %}
+            {% set ns.point = [p.attributes.latitude, p.attributes.longitude] %}{% set ns.label = p.name.split()[0] %}
+          {% endfor %}
+        {% endif %}
+        {% if wanted and not ns.point and origin_latitude is defined and origin_longitude is defined %}
+          {% set ns.point = [origin_latitude, origin_longitude] %}{% set ns.label = origin %}
+        {% endif %}
+        {{ {'point': ns.point, 'label': ns.label} if ns.point else none }}
+  - alias: Stop if a place cannot be located
+    if:
+      - condition: template
+        value_template: "{{ not target or (has_origin and not requested) }}"
+    then:
+      - variables:
+          result:
+            error: >-
+              Unknown place: {{ destination if not target else origin }}. Pass its coordinates, or
+              use one of the user's places or the name of a person.
+            user_places: "{{ states.zone | map(attribute='name') | list }}"
+      - stop: Unknown place
+        response_variable: result
+  - alias: Ask the phone of who is asking for a fresh position
+    if:
+      - condition: template
+        value_template: >-
+          {{ not has_origin and asker is not none
+             and state_attr(asker, 'source') in integration_entities('mobile_app') }}
+    then:
+      - alias: Request the update
+        action: >-
+          notify.mobile_app_{{
+          config_entry_attr(config_entry_id(state_attr(asker, 'source')), 'title') | slugify }}
+        data:
+          message: request_location_update
+        continue_on_error: true
+      - alias: Wait for the phone to report, up to 8 seconds
+        repeat:
+          sequence:
+            - delay:
+                seconds: 1
+          until:
+            - condition: template
+              value_template: >-
+                {{ repeat.index >= 8
+                   or states[state_attr(asker, 'source')].last_reported > as_datetime(asked_at) }}
+  - alias: Choose where to start from
+    variables:
+      start: >-
+        {% if has_origin %}{{ {'point': requested.point, 'from': requested.label} }}
+        {% elif asker and state_attr(asker, 'latitude') is not none %}
+          {{ {'point': [state_attr(asker, 'latitude'), state_attr(asker, 'longitude')], 'from': 'current position'} }}
+        {% else %}
+          {% set place = states(asker) | lower if asker else '' %}
+          {% set ns = namespace(zone='zone.home') %}
+          {% for z in states.zone if z.name | lower == place %}{% set ns.zone = z.entity_id %}{% endfor %}
+          {% if state_attr(ns.zone, 'latitude') is not none %}
+            {{ {'point': [state_attr(ns.zone, 'latitude'), state_attr(ns.zone, 'longitude')], 'from': state_attr(ns.zone, 'friendly_name')} }}
+          {% else %}{{ none }}{% endif %}
+        {% endif %}
+  - alias: Stop if there is nowhere to start from
+    if:
+      - condition: template
+        value_template: "{{ not start }}"
+    then:
+      - variables:
+          result:
+            error: No position is known. Ask the user where to start from and pass it as origin.
+      - stop: No origin
+        response_variable: result
+  - alias: Prepare the request for Valhalla
+    variables:
+      costing: >-
+        {{ {'car': 'auto', 'motorcycle': 'motorcycle', 'bicycle': 'bicycle', 'walking': 'pedestrian'}
+           .get(vehicle | default('car', true), 'auto') }}
+      options: >-
+        {% set c = {} %}
+        {% if costing in ['auto', 'motorcycle'] %}
+          {% set c = {costing: {
+            'use_tolls': 0 if avoid_tolls | default(false, true) else 0.5,
+            'use_highways': 0 if avoid_highways | default(false, true) else 1,
+            'use_ferry': 0 if avoid_ferries | default(false, true) else 0.5,
+            'use_tracks': 0 if (avoid_unpaved if avoid_unpaved is defined else true) else 0.5}} %}
+        {% elif costing == 'bicycle' %}
+          {% set c = {'bicycle': {'use_ferry': 0 if avoid_ferries | default(false, true) else 0.5}} %}
+        {% endif %}
+        {{ c }}
+      points: >-
+        {{ [{'lat': start.point[0] | float, 'lon': start.point[1] | float},
+            {'lat': target.point[0] | float, 'lon': target.point[1] | float}] }}
+      valhalla_request: >-
+        {{ {'locations': points, 'costing': costing, 'costing_options': options,
+            'directions_options': {'language': language,
+                                   'units': 'miles' if units == 'imperial' else 'kilometers'}} }}
+  - alias: Ask Valhalla for the directions
+    action: rest_command.valhalla_route
+    data:
+      request: "{{ valhalla_request }}"
+    response_variable: valhalla
+    continue_on_error: true
+  - alias: Stop if Valhalla found no route
+    if:
+      - condition: template
+        value_template: >-
+          {{ valhalla is not defined or valhalla.status != 200
+             or valhalla.content is not mapping or valhalla.content.trip is not defined }}
+    then:
+      - variables:
+          result:
+            error: >-
+              No route was found. {{ valhalla.content.error | default('') if valhalla is defined
+              and valhalla.content is mapping else 'Valhalla did not answer, try again in a moment.' }}
+      - stop: No route
+        response_variable: result
+  - alias: Read the route
+    variables:
+      trip: "{{ valhalla.content.trip }}"
+      maneuvers: "{{ trip.legs[0].maneuvers }}"
+      total: "{{ trip.summary.length | float }}"
+      roads: >-
+        {% set ns = namespace(items=[]) %}
+        {% for m in maneuvers %}
+          {% set names = m.street_names | default([], true) %}
+          {% set road = names[0] if names else '' %}
+          {% if ns.items and ns.items[-1].road == road %}
+            {% set ns.items = ns.items[:-1] + [{'road': road, 'distance': ns.items[-1].distance + m.length}] %}
+          {% else %}
+            {% set ns.items = ns.items + [{'road': road, 'distance': m.length}] %}
+          {% endif %}
+        {% endfor %}
+        {% set keep = [0.5, total * 0.04] | max %}
+        {% set out = namespace(items=[]) %}
+        {% for r in ns.items if r.road and r.distance >= keep %}
+          {% set out.items = out.items + [{'road': r.road, 'distance': r.distance | round(1)}] %}
+        {% endfor %}
+        {{ out.items }}
+      first_step: "{{ from_step | default(0, true) | int }}"
+      steps: >-
+        {% set ns = namespace(items=[]) %}
+        {% for m in maneuvers[first_step:first_step + 12] %}
+          {% set ns.items = ns.items + [{'instruction': m.instruction, 'distance': m.length | round(2)}] %}
+        {% endfor %}
+        {{ ns.items }}
+  - alias: Work out the warnings from the route itself
+    variables:
+      route_warnings: >-
+        {% set ns = namespace(items=[]) %}
+        {% if trip.summary.has_toll %}{% set ns.items = ns.items + [{'kind': 'toll', 'note': 'The route has toll roads.'}] %}{% endif %}
+        {% if trip.summary.has_ferry %}{% set ns.items = ns.items + [{'kind': 'ferry', 'note': 'The route has a ferry.'}] %}{% endif %}
+        {% if trip.summary.has_time_restrictions %}{% set ns.items = ns.items + [{'kind': 'time_restricted_road', 'note': 'The route uses roads that are closed to traffic at some hours.'}] %}{% endif %}
+        {% for w in trip.warnings | default([]) if 'relaxed restrictions' in (w.text | string) %}
+          {% set ns.items = ns.items + [{'kind': 'access_restrictions', 'note': 'Near the start or the destination the route had to ignore some access restrictions (private road, pedestrian area or limited traffic zone): check the last part of the way.'}] %}
+        {% endfor %}
+        {{ ns.items }}
+  - alias: Ask Valhalla for the shape of the route
+    enabled: "{{ check_zones or check_weather or (tomtom_key | trim) != '' }}"
+    action: rest_command.valhalla_route
+    data:
+      request: >-
+        {{ dict(valhalla_request, format='osrm', shape_format='geojson') }}
+    response_variable: shape
+    continue_on_error: true
+  - alias: Prepare the zone and incident queries
+    variables:
+      pts: >-
+        {{ shape.content.routes[0].geometry.coordinates
+           if shape is defined and shape.content is mapping and shape.content.routes is defined else [] }}
+      stride: "{{ ([(pts | count / 5000) | round(0, 'ceil'), 1] | max) | int }}"
+      thin: "{{ (pts[::stride] + [pts[-1]]) if pts else [] }}"
+      overpass_coords: >-
+        {% set step = ([(thin | count / 400) | round(0, 'ceil'), 1] | max) | int %}
+        {% set ns = namespace(items=[]) %}
+        {% for p in thin[::step] %}{% set ns.items = ns.items + ['%.5f,%.5f' | format(p[1], p[0])] %}{% endfor %}
+        {{ ns.items | join(',') }}
+      boundaries: '["boundary"~"^(limited_traffic_zone|low_emission_zone)$"]'
+      zone_query: >-
+        [out:json][timeout:12];is_in({{ '%.5f,%.5f' | format(target.point[0] | float, target.point[1] | float) }})->.a;(rel(pivot.a){{ boundaries }};{{ ('rel(around:40,' ~ overpass_coords ~ ')' ~ boundaries ~ ';') if overpass_coords | length > 0 else '' }});out tags;
+      cell: 0.0015
+      cells: >-
+        {% set ns = namespace(items=[]) %}
+        {% for i in range(thin | count) %}
+          {% set b = thin[i] %}
+          {% set a = thin[i - 1] if i > 0 else b %}
+          {% set n = ([((b[0] - a[0]) | abs / cell) | round(0, 'ceil'), ((b[1] - a[1]) | abs / cell) | round(0, 'ceil'), 1] | max) | int %}
+          {% for k in range(1, n + 1) %}
+            {% set x = a[0] + (b[0] - a[0]) * k / n %}{% set y = a[1] + (b[1] - a[1]) * k / n %}
+            {% set ns.items = ns.items + [((x / cell) | round(0, 'floor') | int) ~ ':' ~ ((y / cell) | round(0, 'floor') | int)] %}
+          {% endfor %}
+        {% endfor %}
+        {{ ns.items | unique | list }}
+      chunks: >-
+        {% set ns = namespace(items=[], x0=none, x1=none, y0=none, y1=none) %}
+        {% for p in thin %}
+          {% if ns.x0 is none %}
+            {% set ns.x0 = p[0] %}{% set ns.x1 = p[0] %}{% set ns.y0 = p[1] %}{% set ns.y1 = p[1] %}
+          {% elif ([ns.x1, p[0]] | max) - ([ns.x0, p[0]] | min) > 0.8 or ([ns.y1, p[1]] | max) - ([ns.y0, p[1]] | min) > 0.6 %}
+            {% set ns.items = ns.items + ['%.4f,%.4f,%.4f,%.4f' | format(ns.x0 - 0.01, ns.y0 - 0.01, ns.x1 + 0.01, ns.y1 + 0.01)] %}
+            {% set ns.x0 = p[0] %}{% set ns.x1 = p[0] %}{% set ns.y0 = p[1] %}{% set ns.y1 = p[1] %}
+          {% else %}
+            {% set ns.x0 = [ns.x0, p[0]] | min %}{% set ns.x1 = [ns.x1, p[0]] | max %}
+            {% set ns.y0 = [ns.y0, p[1]] | min %}{% set ns.y1 = [ns.y1, p[1]] | max %}
+          {% endif %}
+        {% endfor %}
+        {% if ns.x0 is not none %}
+          {% set ns.items = ns.items + ['%.4f,%.4f,%.4f,%.4f' | format(ns.x0 - 0.01, ns.y0 - 0.01, ns.x1 + 0.01, ns.y1 + 0.01)] %}
+        {% endif %}
+        {{ ns.items[:6] }}
+      incident_fields: >-
+        {incidents{geometry{type,coordinates},properties{iconCategory,magnitudeOfDelay,events{description},startTime,endTime,from,to,length,delay,roadNumbers}}}
+  - alias: Ask Overpass about zones at the destination and along the route
+    enabled: "{{ check_zones }}"
+    action: rest_command.overpass_query
+    data:
+      query: "{{ zone_query }}"
+    response_variable: zones
+    continue_on_error: true
+  - alias: Ask TomTom about incidents, part 1 of the route
+    enabled: "{{ (tomtom_key | trim) != '' and chunks | count > 0 }}"
+    action: rest_command.tomtom_incidents
+    data:
+      key: "{{ tomtom_key | trim }}"
+      bbox: "{{ chunks[0] if chunks | count > 0 else '' }}"
+      language: "{{ language }}"
+      fields: "{{ incident_fields | trim }}"
+    response_variable: incidents0
+    continue_on_error: true
+  - alias: Ask TomTom about incidents, part 2 of the route
+    enabled: "{{ (tomtom_key | trim) != '' and chunks | count > 1 }}"
+    action: rest_command.tomtom_incidents
+    data:
+      key: "{{ tomtom_key | trim }}"
+      bbox: "{{ chunks[1] if chunks | count > 1 else '' }}"
+      language: "{{ language }}"
+      fields: "{{ incident_fields | trim }}"
+    response_variable: incidents1
+    continue_on_error: true
+  - alias: Ask TomTom about incidents, part 3 of the route
+    enabled: "{{ (tomtom_key | trim) != '' and chunks | count > 2 }}"
+    action: rest_command.tomtom_incidents
+    data:
+      key: "{{ tomtom_key | trim }}"
+      bbox: "{{ chunks[2] if chunks | count > 2 else '' }}"
+      language: "{{ language }}"
+      fields: "{{ incident_fields | trim }}"
+    response_variable: incidents2
+    continue_on_error: true
+  - alias: Ask TomTom about incidents, part 4 of the route
+    enabled: "{{ (tomtom_key | trim) != '' and chunks | count > 3 }}"
+    action: rest_command.tomtom_incidents
+    data:
+      key: "{{ tomtom_key | trim }}"
+      bbox: "{{ chunks[3] if chunks | count > 3 else '' }}"
+      language: "{{ language }}"
+      fields: "{{ incident_fields | trim }}"
+    response_variable: incidents3
+    continue_on_error: true
+  - alias: Ask TomTom about incidents, part 5 of the route
+    enabled: "{{ (tomtom_key | trim) != '' and chunks | count > 4 }}"
+    action: rest_command.tomtom_incidents
+    data:
+      key: "{{ tomtom_key | trim }}"
+      bbox: "{{ chunks[4] if chunks | count > 4 else '' }}"
+      language: "{{ language }}"
+      fields: "{{ incident_fields | trim }}"
+    response_variable: incidents4
+    continue_on_error: true
+  - alias: Ask TomTom about incidents, part 6 of the route
+    enabled: "{{ (tomtom_key | trim) != '' and chunks | count > 5 }}"
+    action: rest_command.tomtom_incidents
+    data:
+      key: "{{ tomtom_key | trim }}"
+      bbox: "{{ chunks[5] if chunks | count > 5 else '' }}"
+      language: "{{ language }}"
+      fields: "{{ incident_fields | trim }}"
+    response_variable: incidents5
+    continue_on_error: true
+  - alias: Choose the points to check the weather at
+    variables:
+      fractions: "{{ [0.5, 1.0] if total < 60 else [0.25, 0.5, 0.75, 1.0] }}"
+      weather_points: >-
+        {% set ns = namespace(items=[]) %}
+        {% for f in fractions if thin %}
+          {% set p = thin[((thin | count - 1) * f) | round(0) | int] %}
+          {% set at = now() + timedelta(seconds=trip.summary.time * f) %}
+          {% set ns.items = ns.items + [{
+            'lat': p[1], 'lon': p[0], 'around': at.strftime('%H:%M'),
+            'ts': at.timestamp(),
+            'where': 'at the destination' if f == 1.0 else 'after about ' ~ ((total * f) | round(0) | int) ~ ' ' ~ ('mi' if units == 'imperial' else 'km')}] %}
+        {% endfor %}
+        {{ ns.items }}
+  - alias: Ask Open-Meteo for the weather along the route
+    enabled: "{{ check_weather and weather_points | count > 0 }}"
+    action: rest_command.openmeteo_route_weather
+    data:
+      lats: "{{ weather_points | map(attribute='lat') | map('round', 4) | join(',') }}"
+      lons: "{{ weather_points | map(attribute='lon') | map('round', 4) | join(',') }}"
+    response_variable: weather_raw
+    continue_on_error: true
+  - alias: Turn the answers into notes
+    variables:
+      zone_data: >-
+        {{ zones.content if zones is defined and zones.content is mapping
+           else (zones.content | from_json(default={}) if zones is defined and zones.status == 200 else none) }}
+      zone_notes: >-
+        {% set ns = namespace(items=[], seen=[]) %}
+        {% for e in zone_data.elements if zone_data is mapping and zone_data.elements is defined %}
+          {% set t = e.tags %}
+          {% set label = t.get('name') or t.get('ref') or 'zone' %}
+          {% set hours = t.get('vehicle:conditional') or t.get('access:conditional') or t.get('motor_vehicle:conditional') or t.get('opening_hours') or '' %}
+          {% if label not in ns.seen %}
+            {% set ns.seen = ns.seen + [label] %}
+            {% set ns.items = ns.items + [{
+              'kind': 'low_emission_zone' if t.get('boundary') == 'low_emission_zone' else 'limited_traffic_zone',
+              'name': label, 'restriction': hours,
+              'where': 'the route enters it or the destination is inside it'}] %}
+          {% endif %}
+        {% endfor %}
+        {{ ns.items }}
+      weather_data: >-
+        {% set c = weather_raw.content if weather_raw is defined else none %}
+        {% set c = c if c is not string else (c | from_json(default=none)) %}
+        {{ ([c] if c is mapping else c) if c else none }}
+      weather_checked: >-
+        {{ weather_data is not none and weather_data | count == weather_points | count }}
+      weather_notes: >-
+        {% set ns = namespace(items=[]) %}
+        {% if weather_checked %}
+          {% for w in weather_points %}
+            {% set d = weather_data[loop.index0].hourly %}
+            {% set first = as_timestamp(d.time[0] ~ ':00+00:00') %}
+            {% set i = [[((w.ts - first) / 3600) | round(0, 'floor') | int, 0] | max, (d.time | count) - 2] | min %}
+            {% set found = namespace(kinds=[]) %}
+            {% for h in [i, i + 1] %}
+              {% set code = d.weather_code[h] | default(0, true) %}
+              {% set rain = d.precipitation[h] | default(0, true) %}
+              {% set snow = d.snowfall[h] | default(0, true) %}
+              {% set gust = d.wind_gusts_10m[h] | default(0, true) %}
+              {% set temp = d.temperature_2m[h] | default(10, true) %}
+              {% set vis = d.visibility[h] | default(20000, true) %}
+              {% set k = [] %}
+              {% if code in [95, 96, 99] %}{% set k = k + ['thunderstorm'] %}{% endif %}
+              {% if code in [71, 73, 75, 77, 85, 86] or snow > 0.2 %}{% set k = k + ['snow'] %}{% endif %}
+              {% if code in [56, 57, 66, 67] %}{% set k = k + ['freezing rain'] %}{% endif %}
+              {% if temp <= 1 and rain > 0.1 and code not in [56, 57, 66, 67] %}{% set k = k + ['ice risk'] %}{% endif %}
+              {% if code in [65, 82] or rain >= 5 %}{% set k = k + ['heavy rain'] %}{% endif %}
+              {% if code in [45, 48] or vis < 500 %}{% set k = k + ['fog'] %}{% endif %}
+              {% if gust >= 70 %}{% set k = k + ['strong wind'] %}{% endif %}
+              {% for x in k if x not in found.kinds %}{% set found.kinds = found.kinds + [x] %}{% endfor %}
+            {% endfor %}
+            {% for x in found.kinds %}
+              {% set ns.items = ns.items + [{'what': x, 'where': w.where, 'around': w.around}] %}
+            {% endfor %}
+          {% endfor %}
+        {% endif %}
+        {{ ns.items }}
+      cellmap: "{{ dict(zip(cells, cells)) }}"
+      kinds: "{{ {0: 'unknown', 1: 'accident', 2: 'fog', 3: 'dangerous conditions', 4: 'rain', 5: 'ice', 6: 'slowdown', 7: 'lane closed', 8: 'road closed', 9: 'roadworks', 10: 'wind', 11: 'flooding', 14: 'broken down vehicle'} }}"
+      severities: "{{ ['unknown', 'minor', 'moderate', 'major', 'closure'] }}"
+      parts: >-
+        {% set ns = namespace(items=[]) %}
+        {% for r in [incidents0, incidents1, incidents2, incidents3, incidents4, incidents5] if r is defined %}
+          {% set ns.items = ns.items + [r.content if r.content is mapping else (r.content | from_json(default=none) if r.status == 200 else none)] %}
+        {% endfor %}
+        {{ ns.items }}
+      incidents_asked: "{{ parts | count }}"
+      incidents_ok: "{{ (parts | select('mapping') | selectattr('incidents', 'defined') | list | count) == (parts | count) }}"
+      near: >-
+        {% set ns = namespace(items=[], seen=[]) %}
+        {% for d in parts if d is mapping and d.incidents is defined %}
+          {% for e in d.incidents %}
+            {% set g = e.geometry.coordinates if e.geometry is defined else [] %}
+            {% set vs = ([g] if g and g[0] is number else g) %}
+            {% set sub = ([(vs | count / 15) | round(0, 'ceil'), 1] | max) | int %}
+            {% set hit = namespace(v=false) %}
+            {% for v in vs[::sub] %}
+              {% set ix = (v[0] / cell) | round(0, 'floor') | int %}
+              {% set iy = (v[1] / cell) | round(0, 'floor') | int %}
+              {% for dx in [-1, 0, 1] %}{% for dy in [-1, 0, 1] %}
+                {% if ((ix + dx) ~ ':' ~ (iy + dy)) in cellmap %}{% set hit.v = true %}{% endif %}
+              {% endfor %}{% endfor %}
+            {% endfor %}
+            {% set pr = e.properties %}
+            {% set uid = ([pr.from | default('', true), pr.to | default('', true)] | sort | join('|')) ~ '|' ~ (pr.iconCategory | string) %}
+            {% if hit.v and uid not in ns.seen %}
+              {% set ns.seen = ns.seen + [uid] %}
+              {% set mag = pr.magnitudeOfDelay | default(0, true) | int %}
+              {% set rank = 5 if pr.iconCategory == 8 else (4 if pr.iconCategory in [1, 9, 7] else mag) %}
+              {% set ns.items = ns.items + [[rank, {
+                'type': kinds.get(pr.iconCategory | int, 'unknown'),
+                'severity': severities[mag] if mag < 5 else 'unknown',
+                'from': pr.from | default(none),
+                'to': pr.to | default(none),
+                'roads': pr.roadNumbers | default([], true),
+                'description': (pr.events | default([], true) | map(attribute='description') | list | join(', ')),
+                'delay_minutes': ((pr.delay | float / 60) | round(0) | int) if pr.delay else none,
+                'length_m': pr.length | default(none),
+                'until': pr.endTime | default(none)}]] %}
+            {% endif %}
+          {% endfor %}
+        {% endfor %}
+        {{ ns.items | sort(attribute='0', reverse=true) }}
+      incident_notes: >-
+        {% set ns = namespace(items=[]) %}
+        {% for pair in near[:8] %}{% set ns.items = ns.items + [pair[1]] %}{% endfor %}
+        {{ ns.items }}
+  - alias: Build the answer
+    variables:
+      age: >-
+        {% set tracker = state_attr(asker, 'source') if asker else none %}
+        {{ (now() - states[tracker].last_reported).total_seconds() | round
+           if tracker and states[tracker] and start.from == 'current position' else none }}
+      has_key: "{{ (tomtom_key | trim) != '' }}"
+      result: >-
+        {{ {'destination': target.label,
+            'measured_from': start.from,
+            'vehicle': vehicle | default('car', true),
+            'minutes_without_traffic': (trip.summary.time / 60) | round | int,
+            'distance': total | round(1),
+            'distance_unit': 'mi' if units == 'imperial' else 'km',
+            'main_roads': roads,
+            'steps': steps,
+            'total_steps': maneuvers | count,
+            'next_from_step': first_step + 12 if maneuvers | count > first_step + 12 else none,
+            'warnings': route_warnings,
+            'zones': zone_notes,
+            'zones_checked': (zone_data is mapping and zone_data.elements is defined) if check_zones else none,
+            'weather': weather_notes if check_weather else none,
+            'weather_checked': weather_checked if check_weather else none,
+            'incidents': incident_notes if has_key else none,
+            'incidents_note': 'Only incidents within a few hundred meters of the route are listed, the closures first. The first ones are the most important.' if has_key else none,
+            'incidents_total': (near | count) if has_key else none,
+            'incidents_checked': (incidents_ok and incidents_asked > 0) if has_key else none,
+            'position_is_old': age is not none and age > 60,
+            'position_age_seconds': age} }}
+  - alias: Return the answer
+    stop: Done
+    response_variable: result

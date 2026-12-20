@@ -1,0 +1,35 @@
+# Add these two entries under `rest_command:` in your Home Assistant configuration, then reload the REST commands.
+# Both are free public services. To use your own servers, change the url lines.
+valhalla_route:
+  url: "https://valhalla1.openstreetmap.de/route"
+  method: post
+  content_type: "application/json"
+  payload: "{{ request | tojson }}"
+  headers:
+    User-Agent: "Home Assistant (ha-blueprints)"
+  timeout: 40
+
+overpass_query:
+  url: "https://overpass.openstreetmap.fr/api/interpreter"
+  method: post
+  content_type: "application/x-www-form-urlencoded"
+  payload: "data={{ query | urlencode }}"
+  headers:
+    User-Agent: "Home Assistant (ha-blueprints)"
+  timeout: 20
+
+# Optional: only for the TomTom key input of the script (roadworks, closed roads, accidents).
+tomtom_incidents:
+  url: "https://api.tomtom.com/traffic/services/5/incidentDetails?key={{ key | urlencode }}&bbox={{ bbox }}&fields={{ fields | urlencode }}&language={{ language | default('en-GB') }}&timeValidityFilter=present"
+  method: get
+  headers:
+    User-Agent: "Home Assistant (ha-blueprints)"
+  timeout: 20
+
+# Optional: weather at the destination and along the route (Open-Meteo, no key).
+openmeteo_route_weather:
+  url: "https://api.open-meteo.com/v1/forecast?latitude={{ lats }}&longitude={{ lons }}&hourly=weather_code,temperature_2m,precipitation,snowfall,wind_gusts_10m,visibility&forecast_days=2&timezone=GMT&wind_speed_unit=kmh"
+  method: get
+  headers:
+    User-Agent: "Home Assistant (ha-blueprints)"
+  timeout: 20
