@@ -18,6 +18,7 @@ Home Assistant blueprints that give an LLM conversation agent new abilities thro
 | [Announce and notify](announce_and_notify/) | Tell people something for you, out loud on speakers and as a phone notification, with the sentence and the targets chosen by the assistant | [Instructions](announce_and_notify/README.md#install) |
 | [Travel time by road (Waze)](travel_time_waze/) | How long a trip takes by road with traffic, by car, taxi or motorcycle, avoiding tolls, leaving later, with alternatives. Needs the Waze Travel Time integration | [Instructions](travel_time_waze/README.md#install) |
 | [Directions by road (Valhalla)](directions_valhalla/) | Directions by road: main roads, turns and warnings for tolls, ferries and limited traffic zones (ZTL), by car, motorcycle, bicycle or on foot. Needs two REST commands | [Instructions](directions_valhalla/README.md#install) |
+| [Places near a point](places_nearby/) | Parking, fuel, charging, pharmacies and more near a point, with fee, hours, capacity and Telepass where OpenStreetMap knows them. Needs the `overpass_query` REST command | [Instructions](places_nearby/README.md#install) |
 
 ## Requirements
 
