@@ -20,6 +20,24 @@ Home Assistant blueprints that give an LLM conversation agent new abilities thro
 | [Directions by road (Valhalla)](directions_valhalla/) | Directions by road: main roads, turns and warnings for tolls, ferries and limited traffic zones (ZTL), by car, motorcycle, bicycle or on foot. Needs two REST commands | [Instructions](directions_valhalla/README.md#install) |
 | [Places near a point](places_nearby/) | Parking, fuel, charging, pharmacies and more near a point, with fee, hours, capacity and Telepass where OpenStreetMap knows them. Needs the `overpass_query` REST command | [Instructions](places_nearby/README.md#install) |
 
+## Keys and permissions
+
+Only one blueprint can use a key, and it is optional. Nothing else needs an account.
+
+| Blueprint | External service | Key or permission needed |
+|---|---|---|
+| Weather by city, Distance to a place, List batteries | Open-Meteo (weather only) | None |
+| Entity history, Entity attribute history | HA External Recorder | None for the users. The integration must be installed |
+| Recent entity history | Home Assistant's recorder | Administrators only |
+| Announce and notify | None | The speakers and phones you allow |
+| Travel time by road (Waze) | Waze, through the Waze Travel Time integration | None. The integration must be set up once |
+| Directions by road (Valhalla) | Valhalla, Overpass and Open-Meteo | None |
+| Directions by road (Valhalla), optional | TomTom Traffic Incident Details, version 5 | A free TomTom key, from a project that includes the Traffic API. Not restricted to a website. See [the instructions](directions_valhalla/README.md#roadworks-and-incidents-optional) |
+| Places near a point | Overpass | None |
+
+A key is stored in the script that uses it, so anyone who can read your Home Assistant configuration can
+read it. The blueprints never contain a key.
+
 ## Requirements
 
 - Home Assistant. Tested on 2026.12.

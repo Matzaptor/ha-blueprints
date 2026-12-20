@@ -76,7 +76,9 @@ incidents. Next: Google (vehicle, departure time, toll price), then starting the
 - **Roadworks and incidents.** Waze's live map answers 403 to automated clients and its partner feed is
   not public; Google gives no list. TomTom traffic incidents are used **only if the user gives a free
   key**, as an optional input: the community should not have to create one. Without it that part is
-  skipped. HERE is the alternative if someone wants it.
+  skipped. HERE is the alternative if someone wants it. The TomTom endpoint is version 5 of Traffic Incident
+  Details, the recommended one; the newer Orbis version has another schema (it has no `delay` field in
+  the version we tried), so moving to it means rewriting the field list.
 - **Traffic delay** (built in the Waze blueprint): the estimate with live traffic against the one
   without, on the same route. **Weather** (built in Directions): Open-Meteo at the destination and along
   the route, at the time of passing.

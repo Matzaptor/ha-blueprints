@@ -43,8 +43,9 @@ blueprint:
     tomtom_key:
       name: TomTom key (optional)
       description: With a free TomTom key the answer also lists roadworks, closed roads, accidents and
-        slowdowns near the route. Leave it empty to skip them. The key must not be restricted to a
-        website, because Home Assistant calls TomTom from the server.
+        slowdowns near the route. Leave it empty to skip them. The key must be allowed to use the Traffic
+        Incident Details service (a default free key is) and must not be restricted to a website, because
+        Home Assistant calls TomTom from the server.
       default: ""
       selector:
         text:
