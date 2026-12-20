@@ -30,7 +30,8 @@ description: >-
   Duomo?", "is there a fuel station near me?", "a pharmacy near home", "a charging station near
   Marco". Without near it searches around where the person asking is; for a town, a street or a
   landmark always pass its coordinates (near_latitude and near_longitude); for the user's own places
-  and for people pass only the name. Pass kind from the list. For parking near a destination, pass the
+  and for people pass only the name. Pass kind from the list. If nothing is found, do not ask: call it
+  again with radius 3000, and then 8000, before saying there is nothing. For parking near a destination, pass the
   destination as near, not the user's position. The data comes from OpenStreetMap and is often
   incomplete: fee, hours, capacity and Telepass are there only for some places, and the live free
   spaces are never there. Do not say a place does not take Telepass or has no fee because the field is
@@ -87,7 +88,7 @@ fields:
         mode: box
   radius:
     name: Radius in meters
-    description: How far to look, 1000 by default. Widen it only if nothing is found, or if they ask.
+    description: How far to look, 1000 by default. Widen it by yourself if nothing is found, or if they ask.
     required: false
     selector:
       number:
