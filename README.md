@@ -15,6 +15,7 @@ Home Assistant blueprints that give an LLM conversation agent new abilities thro
 | [Entity history](entity_history/) | States of any entity in the past, with a summary of the period. Needs [HA External Recorder](https://github.com/Matzaptor/ha-recorder-ext) | [Instructions](entity_history/README.md#install) |
 | [Entity attribute history](entity_attribute_history/) | Past values of an attribute, such as a thermostat's current temperature. Needs HA External Recorder | [Instructions](entity_attribute_history/README.md#install) |
 | [Recent entity history](recent_entity_history/) | The same for the last days, with the built-in recorder. Administrators only | [Instructions](recent_entity_history/README.md#install) |
+| [Announce and notify](announce_and_notify/) | Tell people something for you, out loud on speakers and as a phone notification, with the sentence and the targets chosen by the assistant | [Instructions](announce_and_notify/README.md#install) |
 
 ## Requirements
 
