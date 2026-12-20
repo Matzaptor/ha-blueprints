@@ -5,6 +5,8 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-20
+
 ### Added
 
 - Travel time by road (Waze): time, distance and route with traffic, from a place or a person, with vehicle, tolls, ferries, a later departure and the delay caused by traffic.
