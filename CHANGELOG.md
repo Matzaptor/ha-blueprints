@@ -5,6 +5,14 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-20
+
+### Added
+
+- Entity history: past states of any entity with a summary, paged, from HA External Recorder.
+- Entity attribute history: past values of an attribute, from HA External Recorder.
+- Recent entity history: the same for the last days with the built-in recorder, administrators only.
+
 ## [1.1.0] - 2026-12-16
 
 ### Added
