@@ -1,0 +1,318 @@
+blueprint:
+  name: Travel time by road (Waze)
+  description: Lets an LLM conversation agent answer "how long does it take to get there?" by real road
+    with current traffic, from where the person asking is or from any other place or person. Chooses
+    the vehicle, can avoid tolls and ferries, can leave later, and gives alternative routes. Needs the
+    Waze Travel Time integration. Expose the script to Assist.
+  domain: script
+  author: Matzaptor
+  source_url: https://github.com/Matzaptor/ha-blueprints/blob/main/travel_time_waze/travel_time_waze.yaml
+  input:
+    region:
+      name: Waze region
+      description: The Waze server that covers your area.
+      default: eu
+      selector:
+        select:
+          options:
+            - label: Europe
+              value: eu
+            - label: United States
+              value: us
+            - label: North America (outside the US)
+              value: na
+            - label: Israel
+              value: il
+            - label: Australia
+              value: au
+    units:
+      name: Units
+      description: Distances in kilometers or miles.
+      default: metric
+      selector:
+        select:
+          options:
+            - label: Kilometers
+              value: metric
+            - label: Miles
+              value: imperial
+alias: Travel time by road (Waze)
+icon: mdi:car-clock
+mode: parallel
+description: >-
+  How long a trip by road takes, how far it is and which way, with current traffic. Use it for "how
+  long to get to Firenze Sud?", "how long until Marco is home?", "how long from Rome to Naples?", "how
+  much longer without tolls?", "how long if I leave in two hours?". For a plain straight-line distance
+  use the distance script instead. Without origin it measures from where the person asking is. If they
+  name a starting point, always pass it as origin, "home" included, or the name of a person to measure
+  from where that person is now. Always pass the coordinates of towns, motorway exits and addresses,
+  for destination and origin (for an exit, those of the town it is named after); for the user's own
+  places (home, work...) and for people pass only the name. Pass vehicle only if they say it: car by
+  default, taxi or motorcycle. Set avoid_tolls or avoid_ferries only if they ask. For "how much longer
+  without tolls", call it twice, with and without avoid_tolls, and compare the minutes. For "if I
+  leave in two hours", pass leave_in_minutes. They may be driving: answer in their language with one
+  short sentence, "<destination> is <minutes> minutes away, <km> km, via <via>", adding the arrival
+  time only if it is useful. Say a route is an alternative only if they ask for one, and then give the
+  minutes and the road of the first alternatives. If measured_from is not "current position", name that
+  place or person instead of "you"; a person's name there is the person, never a town: say nothing
+  about where they are. If position_is_old is true, add that the position is not up to
+  date and how old it is. If the answer is an error, say what is missing.
+fields:
+  destination:
+    name: Destination
+    description: Town, motorway exit, address, one of the user's places or the name of a person
+    example: Firenze Sud
+    required: true
+    selector:
+      text:
+  destination_latitude:
+    name: Destination latitude
+    description: Decimal degrees. Always pass it unless the destination is one of the user's places or a person.
+    required: false
+    selector:
+      number:
+        min: -90
+        max: 90
+        step: any
+        mode: box
+  destination_longitude:
+    name: Destination longitude
+    description: Decimal degrees. Always pass it unless the destination is one of the user's places or a person.
+    required: false
+    selector:
+      number:
+        min: -180
+        max: 180
+        step: any
+        mode: box
+  origin:
+    name: Origin
+    description: Only if the user says where to start from, or whose position to start from. Omit it to use where they are.
+    required: false
+    selector:
+      text:
+  origin_latitude:
+    name: Origin latitude
+    description: Decimal degrees. Always pass it with an origin that is not one of the user's places or a person.
+    required: false
+    selector:
+      number:
+        min: -90
+        max: 90
+        step: any
+        mode: box
+  origin_longitude:
+    name: Origin longitude
+    description: Decimal degrees. Always pass it with an origin that is not one of the user's places or a person.
+    required: false
+    selector:
+      number:
+        min: -180
+        max: 180
+        step: any
+        mode: box
+  vehicle:
+    name: Vehicle
+    description: Only if the user says it. Car by default.
+    required: false
+    selector:
+      select:
+        options:
+          - car
+          - taxi
+          - motorcycle
+  avoid_tolls:
+    name: Avoid tolls
+    description: Only if the user asks to avoid toll roads
+    required: false
+    selector:
+      boolean:
+  avoid_ferries:
+    name: Avoid ferries
+    description: Only if the user asks to avoid ferries
+    required: false
+    selector:
+      boolean:
+  leave_in_minutes:
+    name: Leave in
+    description: Minutes from now at which the user leaves, for "if I leave in two hours". Omit to leave now.
+    required: false
+    selector:
+      number:
+        min: 0
+        max: 1440
+        mode: box
+variables:
+  region: !input region
+  units: !input units
+sequence:
+  - alias: Find who is asking
+    variables:
+      asker: >-
+        {% set found = states.person
+             | selectattr('attributes.user_id', 'defined')
+             | selectattr('attributes.user_id', 'eq', context.user_id)
+             | list if context.user_id else [] %}
+        {{ found[0].entity_id if found else none }}
+  - alias: Locate the destination and the requested origin
+    variables:
+      asked_at: "{{ now().isoformat() }}"
+      has_origin: "{{ origin is defined and origin is not none and origin | trim != '' }}"
+      target: >-
+        {% set wanted = destination | lower | trim %}
+        {% set words = wanted.split() %}
+        {% set ns = namespace(point=none, label=none) %}
+        {% for z in states.zone if z.name | lower == wanted or (wanted == 'home' and z.entity_id == 'zone.home') %}
+          {% set ns.point = [z.attributes.latitude, z.attributes.longitude] %}{% set ns.label = z.name %}
+        {% endfor %}
+        {% if not ns.point and destination_latitude is not defined %}
+          {% for p in states.person
+             if p.attributes.latitude is number and words
+                and (words | select('in', p.name | lower) | list | count) == (words | count) %}
+            {% set ns.point = [p.attributes.latitude, p.attributes.longitude] %}{% set ns.label = p.name.split()[0] %}
+          {% endfor %}
+        {% endif %}
+        {% if not ns.point and destination_latitude is defined and destination_longitude is defined %}
+          {% set ns.point = [destination_latitude, destination_longitude] %}{% set ns.label = destination %}
+        {% endif %}
+        {{ {'point': ns.point, 'label': ns.label} if ns.point else none }}
+      requested: >-
+        {% set wanted = origin | default('', true) | lower | trim %}
+        {% set words = wanted.split() %}
+        {% set ns = namespace(point=none, label=none) %}
+        {% for z in states.zone if wanted and (z.name | lower == wanted or (wanted == 'home' and z.entity_id == 'zone.home')) %}
+          {% set ns.point = [z.attributes.latitude, z.attributes.longitude] %}{% set ns.label = z.name %}
+        {% endfor %}
+        {% if wanted and not ns.point and origin_latitude is not defined %}
+          {% for p in states.person
+             if p.attributes.latitude is number and words
+                and (words | select('in', p.name | lower) | list | count) == (words | count) %}
+            {% set ns.point = [p.attributes.latitude, p.attributes.longitude] %}{% set ns.label = p.name.split()[0] %}
+          {% endfor %}
+        {% endif %}
+        {% if wanted and not ns.point and origin_latitude is defined and origin_longitude is defined %}
+          {% set ns.point = [origin_latitude, origin_longitude] %}{% set ns.label = origin %}
+        {% endif %}
+        {{ {'point': ns.point, 'label': ns.label} if ns.point else none }}
+  - alias: Stop if a place cannot be located
+    if:
+      - condition: template
+        value_template: "{{ not target or (has_origin and not requested) }}"
+    then:
+      - variables:
+          result:
+            error: >-
+              Unknown place: {{ destination if not target else origin }}. Pass its coordinates, or
+              use one of the user's places or the name of a person.
+            user_places: "{{ states.zone | map(attribute='name') | list }}"
+      - stop: Unknown place
+        response_variable: result
+  - alias: Ask the phone of who is asking for a fresh position
+    if:
+      - condition: template
+        value_template: >-
+          {{ not has_origin and asker is not none
+             and state_attr(asker, 'source') in integration_entities('mobile_app') }}
+    then:
+      - alias: Request the update
+        action: >-
+          notify.mobile_app_{{
+          config_entry_attr(config_entry_id(state_attr(asker, 'source')), 'title') | slugify }}
+        data:
+          message: request_location_update
+        continue_on_error: true
+      - alias: Wait for the phone to report, up to 8 seconds
+        repeat:
+          sequence:
+            - delay:
+                seconds: 1
+          until:
+            - condition: template
+              value_template: >-
+                {{ repeat.index >= 8
+                   or states[state_attr(asker, 'source')].last_reported > as_datetime(asked_at) }}
+  - alias: Choose where to start from
+    variables:
+      start: >-
+        {% if has_origin %}{{ {'point': requested.point, 'from': requested.label} }}
+        {% elif asker and state_attr(asker, 'latitude') is not none %}
+          {{ {'point': [state_attr(asker, 'latitude'), state_attr(asker, 'longitude')], 'from': 'current position'} }}
+        {% else %}
+          {% set place = states(asker) | lower if asker else '' %}
+          {% set ns = namespace(zone='zone.home') %}
+          {% for z in states.zone if z.name | lower == place %}{% set ns.zone = z.entity_id %}{% endfor %}
+          {% if state_attr(ns.zone, 'latitude') is not none %}
+            {{ {'point': [state_attr(ns.zone, 'latitude'), state_attr(ns.zone, 'longitude')], 'from': state_attr(ns.zone, 'friendly_name')} }}
+          {% else %}{{ none }}{% endif %}
+        {% endif %}
+  - alias: Stop if there is nowhere to start from
+    if:
+      - condition: template
+        value_template: "{{ not start }}"
+    then:
+      - variables:
+          result:
+            error: No position is known. Ask the user where to start from and pass it as origin.
+      - stop: No origin
+        response_variable: result
+  - alias: Work out when the trip starts
+    variables:
+      delay_minutes: "{{ leave_in_minutes | default(0, true) | int }}"
+  - alias: Ask Waze for the routes
+    action: waze_travel_time.get_travel_times
+    data:
+      # A no-break space after the comma keeps Home Assistant from turning "lat,lon" into a pair of
+      # numbers, and Waze still reads it as coordinates.
+      origin: "{{ '%.6f' | format(start.point[0] | float) }},\u00a0{{ '%.6f' | format(start.point[1] | float) }}"
+      destination: "{{ '%.6f' | format(target.point[0] | float) }},\u00a0{{ '%.6f' | format(target.point[1] | float) }}"
+      region: "{{ region }}"
+      units: "{{ units }}"
+      vehicle_type: "{{ vehicle | default('car', true) }}"
+      avoid_toll_roads: "{{ avoid_tolls | default(false, true) }}"
+      avoid_ferries: "{{ avoid_ferries | default(false, true) }}"
+      realtime: "{{ delay_minutes == 0 }}"
+      time_delta:
+        minutes: "{{ delay_minutes }}"
+    response_variable: waze
+    continue_on_error: true
+  - alias: Stop if Waze did not answer
+    if:
+      - condition: template
+        value_template: "{{ waze is not defined or not waze.routes }}"
+    then:
+      - variables:
+          result:
+            error: >-
+              Waze gave no route. Try again in a moment; it may not cover this trip, or the
+              Waze Travel Time integration may not be set up.
+      - stop: No route
+        response_variable: result
+  - alias: Build the answer
+    variables:
+      age: >-
+        {% set tracker = state_attr(asker, 'source') if asker else none %}
+        {{ (now() - states[tracker].last_reported).total_seconds() | round
+           if tracker and states[tracker] and start.from == 'current position' else none }}
+      routes: "{{ waze.routes | sort(attribute='duration') }}"
+      best: "{{ routes[0] }}"
+      result: >-
+        {% set arrival = now() + timedelta(minutes=delay_minutes + best.duration) %}
+        {% set r = {
+          'destination': target.label,
+          'measured_from': start.from,
+          'minutes': best.duration | round | int,
+          'distance': best.distance | round(1),
+          'distance_unit': 'mi' if units == 'imperial' else 'km',
+          'via': best.name,
+          'leaving_in_minutes': delay_minutes,
+          'arrive_at': arrival.strftime('%Y-%m-%d %H:%M'),
+          'position_is_old': age is not none and age > 60,
+          'position_age_seconds': age} %}
+        {% set ns = namespace(items=[]) %}
+        {% for a in routes[1:3] %}
+          {% set ns.items = ns.items + [{'minutes': a.duration | round | int, 'distance': a.distance | round(1), 'via': a.name}] %}
+        {% endfor %}
+        {{ dict(r, alternatives=ns.items) }}
+  - alias: Return the answer
+    stop: Done
+    response_variable: result

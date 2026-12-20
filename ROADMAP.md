@@ -31,7 +31,7 @@ Checked on 2026-12-20 against Home Assistant core (`services.yaml` of each integ
 | Avoid or force a street by name | yes, include and exclude filters | no | no | |
 | Avoid limited traffic zones (ZTL) | the phone app has it; the library sends no such option, and whether the routing API accepts one is unknown | no | only where OSM maps the access restriction (docs) | Waze or Home Assistant expose it |
 | Alternative routes | yes, up to 3 routes, each with duration, distance, name and street names | unverified | yes (docs) | |
-| Leave later, arrive by | `time_delta` is sent to Waze as `at`; its effect on the estimate is unverified | departure time; arrival time for transit only | no | |
+| Leave later, arrive by | `time_delta` is sent to Waze as `at` and changes the estimate (checked) | departure time; arrival time for transit only | no | |
 | Turn by turn | no, only route name and street names | not in the action response | yes (docs) | Waze or Google return the steps |
 | Incidents on the route | no | no | no | an integration exposes them, or we add TomTom or HERE traffic |
 | Parking near a point | not a routing feature | Places API (key) | not a routing feature | see Places below |
@@ -39,8 +39,9 @@ Checked on 2026-12-20 against Home Assistant core (`services.yaml` of each integ
 
 **Notes**
 
-- Waze accepts written addresses, as the library turns them into coordinates; Google needs a Google
-  Maps API key with billing. The Waze action needs one Waze entry set up in the UI, with any origin
+- Waze takes coordinates, zones and person entities. Written addresses failed in our tests (the
+  lookup raises at once, on Home Assistant 2026.12.2), so the blueprint passes coordinates. Google needs
+  a Google Maps API key with billing. The Waze action needs one Waze entry set up in the UI, with any origin
   and destination.
 - HERE has no action in Home Assistant (sensors only), so it does not fit scripts.
 - Incidents: TomTom and HERE have traffic APIs with a free tier and a key. A separate traffic blueprint
@@ -59,5 +60,5 @@ rest, such as prices, opening hours that are not tagged, or whether Telepass is 
 up by the conversation agent with its own web search and page reading, on those few places only. Live
 free spaces are rarely on a web page: do not promise them.
 
-**Order.** Waze first (traffic, up to 3 routes, no key), then places near a point, then Google
+**Order.** Waze first (built: [Travel time by road (Waze)](travel_time_waze/)), then places near a point, then Google
 (vehicle and departure time), then Valhalla (every vehicle, directions), then traffic and incidents.
