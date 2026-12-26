@@ -1,0 +1,282 @@
+blueprint:
+  name: Control Spotify
+  description: >-
+    Lets an LLM conversation agent control the Spotify of whoever is asking: next and previous song, pause,
+    resume, shuffle, repeat, volume and what is playing. Needs the Spotify integration; on Android the
+    companion app also controls the phone when Spotify is idle and sets the phone volume.
+  domain: script
+  author: Matzaptor
+  source_url: https://github.com/Matzaptor/ha-blueprints/blob/main/spotify_control/spotify_control.yaml
+  homeassistant:
+    min_version: 2025.7.0
+  input:
+    accounts:
+      name: Spotify accounts
+      description: One entry for each person who has Spotify in Home Assistant. The assistant uses the account of whoever is asking.
+      selector:
+        object:
+          multiple: true
+          label_field: person
+          fields:
+            person:
+              label: Person
+              required: true
+              selector:
+                entity:
+                  domain: person
+            player:
+              label: Spotify media player
+              required: true
+              selector:
+                entity:
+                  integration: spotify
+                  domain: media_player
+            phone_name:
+              label: Name of their phone in Spotify (the Connect device name, as in the player's source list)
+              selector:
+                text:
+            phone:
+              label: Their phone (only if it is not the first phone of the person)
+              selector:
+                device:
+                  integration: mobile_app
+            usual_playlist:
+              label: Their usual playlist (link or spotify URI)
+              selector:
+                text:
+    shared_player:
+      name: Spotify player for unknown askers
+      description: Used when the request does not come from a known user, such as from a voice satellite. Leave empty to refuse those requests. No phone is ever touched for them.
+      default: ""
+      selector:
+        entity:
+          integration: spotify
+          domain: media_player
+    shared_device:
+      name: Speaker for unknown askers
+      description: Name of the Spotify Connect device, as in the source list of the player above.
+      default: ""
+      selector:
+        text:
+    phone_volume_steps:
+      name: Volume steps of the phones
+      description: How many steps the media volume of the phones has. Usually 15 on Android.
+      default: 15
+      selector:
+        number:
+          min: 5
+          max: 160
+          mode: box
+alias: Control Spotify
+icon: mdi:play-pause
+mode: queued
+description: >-
+  Controls the Spotify music and the music volume of the person who is asking. Always call this script,
+  never the media player or volume tools (they cannot reach their phone), for next or previous song, pause,
+  resume, shuffle, repeat, what is playing, and any request about the volume or the music volume when no
+  speaker is named, such as "volume up", "louder", "lower the music" or "volume at 30". action is one of
+  next, previous, pause, resume, shuffle_on, shuffle_off, repeat_song, repeat_all, repeat_off, volume_up,
+  volume_down, volume_set (with level, from 0 to 100) or now_playing. Confirm in a few words. If the answer
+  says unknown_asker, use the normal media player tools instead.
+fields:
+  action:
+    name: Action
+    description: What to do.
+    required: true
+    selector:
+      select:
+        options:
+          - next
+          - previous
+          - pause
+          - resume
+          - shuffle_on
+          - shuffle_off
+          - repeat_song
+          - repeat_all
+          - repeat_off
+          - volume_up
+          - volume_down
+          - volume_set
+          - now_playing
+  level:
+    name: Level
+    description: Volume in percent, only for volume_set.
+    required: false
+    selector:
+      number:
+        min: 0
+        max: 100
+variables:
+  accounts: !input accounts
+  shared_player: !input shared_player
+  shared_device: !input shared_device
+  volume_steps: !input phone_volume_steps
+sequence:
+  - alias: Find the account of who is asking
+    variables:
+      asker: >-
+        {% set found = states.person
+             | selectattr('attributes.user_id', 'defined')
+             | selectattr('attributes.user_id', 'eq', context.user_id)
+             | list if context.user_id else [] %}
+        {{ found[0].entity_id if found else '' }}
+  - variables:
+      account: >-
+        {% set mine = accounts | selectattr('person', 'eq', asker) | list if asker else [] %}
+        {% if mine %}{{ dict(mine[0], shared=false) }}
+        {% elif shared_player %}{{ {'player': shared_player, 'phone_name': '', 'shared': true} }}
+        {% else %}{{ none }}{% endif %}
+  - alias: Stop if there is no account to use
+    if:
+      - condition: template
+        value_template: "{{ not account }}"
+    then:
+      - variables:
+          result: >-
+            {{ {'ok': false, 'unknown_asker': true,
+                'error': 'No Spotify account for who is asking. Use the normal media player tools instead.'} }}
+      - stop: No account
+        response_variable: result
+  - variables:
+      player: "{{ account.player }}"
+      phone_name: "{{ account.phone_name | default('', true) | trim }}"
+  - alias: Find the phone of the account
+    variables:
+      phone_device: >-
+        {% if account.shared %}
+        {% elif account.phone | default('', true) %}{{ account.phone }}
+        {% else %}
+          {% set mobile = integration_entities('mobile_app') %}
+          {% set ns = namespace(found='') %}
+          {% for t in state_attr(asker, 'device_trackers') | default([], true) if t in mobile %}
+            {% set d = device_id(t) %}
+            {% set model = device_attr(d, 'model') | default('', true) %}
+            {% if not ns.found and not model.startswith('SM-R') and 'watch' not in (model ~ ' ' ~ device_attr(d, 'name')) | lower %}
+              {% set ns.found = d %}
+            {% endif %}
+          {% endfor %}
+          {{ ns.found }}
+        {% endif %}
+  - variables:
+      android: "{{ phone_device != '' and device_attr(phone_device, 'manufacturer') != 'Apple' }}"
+      phone_action: >-
+        {% if android %}notify.mobile_app_{{ config_entry_attr(device_attr(phone_device, 'config_entries') | list | first, 'title') | slugify }}{% endif %}
+  - action: homeassistant.update_entity
+    target:
+      entity_id: "{{ player }}"
+    continue_on_error: true
+  - variables:
+      active: "{{ states(player) in ['playing', 'paused'] }}"
+      source: "{{ state_attr(player, 'source') | default('', true) }}"
+  - variables:
+      on_phone: "{{ not account.shared and (not active or phone_name == '' or source == phone_name) }}"
+  - choose:
+      - alias: What is playing
+        conditions:
+          - condition: template
+            value_template: "{{ action == 'now_playing' }}"
+        sequence:
+          - variables:
+              result: >-
+                {{ {'ok': true, 'state': states(player), 'device': source,
+                    'title': state_attr(player, 'media_title'),
+                    'artist': state_attr(player, 'media_artist'),
+                    'album': state_attr(player, 'media_album_name'),
+                    'shuffle': state_attr(player, 'shuffle'),
+                    'repeat': state_attr(player, 'repeat')} }}
+          - stop: Done
+            response_variable: result
+      - alias: Volume of the phone
+        conditions:
+          - condition: template
+            value_template: "{{ action.startswith('volume') and on_phone and phone_action != '' }}"
+        sequence:
+          - variables:
+              sensor: >-
+                {{ device_entities(phone_device) | select('search', 'volume_level_music|volume_music') | first | default('') }}
+          - if:
+              - condition: template
+                value_template: "{{ action != 'volume_set' and not is_number(states(sensor)) }}"
+            then:
+              - variables:
+                  result: "{{ {'ok': false, 'error': 'enable the music volume sensor of the companion app'} }}"
+              - stop: No volume sensor
+                response_variable: result
+          - variables:
+              new_level: >-
+                {% if action == 'volume_set' %}{{ (level | default(50) | float / 100 * volume_steps) | round | int }}
+                {% else %}{{ [[states(sensor) | int + (2 if action == 'volume_up' else -2), 0] | max, volume_steps] | min | int }}{% endif %}
+          - action: "{{ phone_action }}"
+            data:
+              message: command_volume_level
+              data:
+                media_stream: music_stream
+                command: "{{ new_level }}"
+                ttl: 0
+                priority: high
+      - alias: Phone buttons when Spotify is idle
+        conditions:
+          - condition: template
+            value_template: "{{ not active and phone_action != '' and action in ['next', 'previous', 'pause', 'resume'] }}"
+        sequence:
+          - action: "{{ phone_action }}"
+            data:
+              message: command_media
+              data:
+                media_command: "{{ {'resume': 'play'}.get(action, action) }}"
+                media_package_name: com.spotify.music
+                ttl: 0
+                priority: high
+      - alias: Spotify is not playing anywhere
+        conditions:
+          - condition: template
+            value_template: "{{ not active }}"
+        sequence:
+          - variables:
+              result: "{{ {'ok': false, 'error': 'Spotify is not playing'} }}"
+          - stop: Idle
+            response_variable: result
+      - conditions:
+          - condition: template
+            value_template: "{{ action in ['next', 'previous', 'pause', 'resume'] }}"
+        sequence:
+          - action: >-
+              media_player.{{ {'next': 'media_next_track', 'previous': 'media_previous_track',
+                               'pause': 'media_pause', 'resume': 'media_play'}[action] }}
+            target:
+              entity_id: "{{ player }}"
+      - conditions:
+          - condition: template
+            value_template: "{{ action in ['shuffle_on', 'shuffle_off'] }}"
+        sequence:
+          - action: media_player.shuffle_set
+            target:
+              entity_id: "{{ player }}"
+            data:
+              shuffle: "{{ action == 'shuffle_on' }}"
+      - conditions:
+          - condition: template
+            value_template: "{{ action.startswith('repeat') }}"
+        sequence:
+          - action: media_player.repeat_set
+            target:
+              entity_id: "{{ player }}"
+            data:
+              repeat: "{{ {'repeat_song': 'one', 'repeat_all': 'all', 'repeat_off': 'off'}[action] }}"
+      - conditions:
+          - condition: template
+            value_template: "{{ action.startswith('volume') }}"
+        sequence:
+          - action: media_player.volume_set
+            target:
+              entity_id: "{{ player }}"
+            data:
+              volume_level: >-
+                {% set now = state_attr(player, 'volume_level') | float(0.5) %}
+                {{ (level | default(50) | float / 100) if action == 'volume_set'
+                   else [[now + (0.1 if action == 'volume_up' else -0.1), 0] | max, 1] | min }}
+  - variables:
+      result: "{{ {'ok': true, 'action': action} }}"
+  - stop: Done
+    response_variable: result

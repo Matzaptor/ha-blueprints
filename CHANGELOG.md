@@ -5,6 +5,14 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-26
+
+### Added
+
+- Play on Spotify: a song, an album, a playlist or the usual one, on the Spotify account of whoever asks, on their phone (woken up on Android) or on a named Spotify Connect device.
+- Queue songs on Spotify: adds songs to the asker's queue in the background.
+- Control Spotify: next, previous, pause, resume, shuffle, repeat, volume and what is playing.
+
 ## [1.4.0] - 2026-12-20
 
 ### Added
