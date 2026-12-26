@@ -1,0 +1,275 @@
+blueprint:
+  name: Queue songs on Spotify
+  description: >-
+    Lets an LLM conversation agent add songs to the Spotify queue of whoever is asking, such as a playlist
+    it composes itself. It answers at once and queues in the background. Needs the Spotify integration and
+    Music Assistant for the search.
+  domain: script
+  author: Matzaptor
+  source_url: https://github.com/Matzaptor/ha-blueprints/blob/main/spotify_queue/spotify_queue.yaml
+  homeassistant:
+    min_version: 2025.7.0
+  input:
+    accounts:
+      name: Spotify accounts
+      description: One entry for each person who has Spotify in Home Assistant. The assistant uses the account of whoever is asking.
+      selector:
+        object:
+          multiple: true
+          label_field: person
+          fields:
+            person:
+              label: Person
+              required: true
+              selector:
+                entity:
+                  domain: person
+            player:
+              label: Spotify media player
+              required: true
+              selector:
+                entity:
+                  integration: spotify
+                  domain: media_player
+            phone_name:
+              label: Name of their phone in Spotify (the Connect device name, as in the player's source list)
+              selector:
+                text:
+            phone:
+              label: Their phone (only if it is not the first phone of the person)
+              selector:
+                device:
+                  integration: mobile_app
+            usual_playlist:
+              label: Their usual playlist (link or spotify URI)
+              selector:
+                text:
+    shared_player:
+      name: Spotify player for unknown askers
+      description: Used when the request does not come from a known user, such as from a voice satellite. Leave empty to refuse those requests. No phone is ever touched for them.
+      default: ""
+      selector:
+        entity:
+          integration: spotify
+          domain: media_player
+    shared_device:
+      name: Speaker for unknown askers
+      description: Name of the Spotify Connect device, as in the source list of the player above.
+      default: ""
+      selector:
+        text:
+alias: Queue songs on Spotify
+icon: mdi:playlist-plus
+mode: parallel
+max: 6
+description: >-
+  Adds songs to the Spotify queue of the person who is asking. Use it to queue songs or to compose a
+  playlist, choosing the songs yourself, 20 unless another number is asked (20 at most), one "title artist"
+  text each. To start listening at once, first play the first song with the Spotify play script, then queue
+  the others here. It answers before the songs are all queued. The queue cannot be cleared from here.
+fields:
+  songs:
+    name: Songs
+    description: One "title artist" text for each song, in order.
+    required: true
+    selector:
+      text:
+        multiple: true
+  where:
+    name: Device
+    description: Only if the user names the speaker, TV or computer to play on. Omit for their phone.
+    required: false
+    selector:
+      text:
+variables:
+  accounts: !input accounts
+  shared_player: !input shared_player
+  shared_device: !input shared_device
+sequence:
+  - alias: Find the account of who is asking
+    variables:
+      asker: >-
+        {% set found = states.person
+             | selectattr('attributes.user_id', 'defined')
+             | selectattr('attributes.user_id', 'eq', context.user_id)
+             | list if context.user_id else [] %}
+        {{ found[0].entity_id if found else '' }}
+  - variables:
+      account: >-
+        {% set mine = accounts | selectattr('person', 'eq', asker) | list if asker else [] %}
+        {% if mine %}{{ dict(mine[0], shared=false) }}
+        {% elif shared_player %}{{ {'player': shared_player, 'phone_name': '', 'shared': true} }}
+        {% else %}{{ none }}{% endif %}
+  - alias: Stop if there is no account to use
+    if:
+      - condition: template
+        value_template: "{{ not account }}"
+    then:
+      - variables:
+          result: >-
+            {{ {'ok': false, 'unknown_asker': true,
+                'error': 'No Spotify account for who is asking. Use the normal media player tools instead.'} }}
+      - stop: No account
+        response_variable: result
+  - variables:
+      player: "{{ account.player }}"
+      phone_name: "{{ account.phone_name | default('', true) | trim }}"
+  - alias: Find the phone of the account
+    variables:
+      phone_device: >-
+        {% if account.shared %}
+        {% elif account.phone | default('', true) %}{{ account.phone }}
+        {% else %}
+          {% set mobile = integration_entities('mobile_app') %}
+          {% set ns = namespace(found='') %}
+          {% for t in state_attr(asker, 'device_trackers') | default([], true) if t in mobile %}
+            {% set d = device_id(t) %}
+            {% set model = device_attr(d, 'model') | default('', true) %}
+            {% if not ns.found and not model.startswith('SM-R') and 'watch' not in (model ~ ' ' ~ device_attr(d, 'name')) | lower %}
+              {% set ns.found = d %}
+            {% endif %}
+          {% endfor %}
+          {{ ns.found }}
+        {% endif %}
+  - variables:
+      android: "{{ phone_device != '' and device_attr(phone_device, 'manufacturer') != 'Apple' }}"
+      phone_action: >-
+        {% if android %}notify.mobile_app_{{ config_entry_attr(device_attr(phone_device, 'config_entries') | list | first, 'title') | slugify }}{% endif %}
+  - alias: Answer at once and do the work in a second run of this script
+    if:
+      - condition: template
+        value_template: "{{ background is not defined }}"
+    then:
+      - action: script.turn_on
+        target:
+          entity_id: "{{ this.entity_id }}"
+        data:
+          variables:
+            background: true
+            songs: "{{ songs }}"
+            where: "{{ where | default('', true) }}"
+      - variables:
+          result: "{{ {'ok': true, 'queueing_songs': songs[:20] | count} }}"
+      - stop: Queueing
+        response_variable: result
+  - action: homeassistant.update_entity
+    target:
+      entity_id: "{{ player }}"
+    continue_on_error: true
+  - alias: Choose the device to play on
+    variables:
+      wanted: "{{ where | default('', true) | lower | trim }}"
+      matched: >-
+        {% set ns = namespace(found='') %}
+        {% if wanted %}
+          {% for s in state_attr(player, 'source_list') | default([], true) %}
+            {% if not ns.found and (wanted in s | lower or s | lower in wanted) %}{% set ns.found = s %}{% endif %}
+          {% endfor %}
+        {% endif %}
+        {{ ns.found }}
+  - alias: Stop if the named device is not available
+    if:
+      - condition: template
+        value_template: "{{ wanted != '' and matched == '' }}"
+    then:
+      - variables:
+          result: >-
+            {{ {'ok': false, 'error': 'device not found. Spotify refreshes the list every 5 minutes, so open Spotify on that device and retry',
+                'available_devices': state_attr(player, 'source_list') | default([], true)} }}
+      - stop: Unknown device
+        response_variable: result
+  - variables:
+      on_phone: "{{ not account.shared and (wanted == '' or matched | lower == phone_name | lower) }}"
+      target_device: >-
+        {% if matched %}{{ matched }}{% elif account.shared %}{{ shared_device }}{% else %}{{ phone_name }}{% endif %}
+  - alias: Find Music Assistant, used only to search
+    variables:
+      search_entry: >-
+        {% set e = integration_entities('music_assistant') %}{{ config_entry_id(e | first) if e else '' }}
+  - if:
+      - condition: template
+        value_template: "{{ not search_entry }}"
+    then:
+      - variables:
+          result: "{{ {'ok': false, 'error': 'the Music Assistant integration is needed to search'} }}"
+      - stop: No search
+        response_variable: result
+  - alias: Wake Spotify on the phone when it is not playing there
+    if:
+      - condition: template
+        value_template: >-
+          {{ on_phone and phone_action != ''
+             and not (is_state(player, 'playing') and (phone_name == '' or state_attr(player, 'source') == phone_name)) }}
+    then:
+      - action: "{{ phone_action }}"
+        data:
+          message: command_launch_app
+          data:
+            package_name: com.spotify.music
+            ttl: 0
+            priority: high
+      - delay:
+          seconds: 4
+      - action: "{{ phone_action }}"
+        data:
+          message: command_media
+          data:
+            media_command: play
+            media_package_name: com.spotify.music
+            ttl: 0
+            priority: high
+      - repeat:
+          sequence:
+            - delay:
+                seconds: 2
+            - action: homeassistant.update_entity
+              target:
+                entity_id: "{{ player }}"
+              continue_on_error: true
+          until:
+            - condition: template
+              value_template: "{{ repeat.index >= 7 or is_state(player, 'playing') }}"
+  - alias: Move Spotify to the device
+    if:
+      - condition: template
+        value_template: >-
+          {{ target_device != '' and state_attr(player, 'source') != target_device
+             and target_device in (state_attr(player, 'source_list') | default([], true)) }}
+    then:
+      - action: media_player.select_source
+        target:
+          entity_id: "{{ player }}"
+        data:
+          source: "{{ target_device }}"
+        continue_on_error: true
+      - delay:
+          seconds: 2
+  - alias: Search and queue each song
+    repeat:
+      for_each: "{{ songs[:20] }}"
+      sequence:
+        - variables:
+            found: {}
+        - action: music_assistant.search
+          data:
+            config_entry_id: "{{ search_entry }}"
+            name: "{{ repeat.item }}"
+            media_type:
+              - track
+            limit: 5
+          response_variable: found
+          continue_on_error: true
+        - variables:
+            hits: "{{ found.tracks | default([]) | selectattr('uri', 'match', 'spotify') | list }}"
+        - if:
+            - condition: template
+              value_template: "{{ hits | count > 0 }}"
+          then:
+            - action: media_player.play_media
+              target:
+                entity_id: "{{ player }}"
+              data:
+                media_content_type: music
+                enqueue: add
+                media_content_id: "spotify:track:{{ hits[0].uri.split('/')[-1] }}"
+              continue_on_error: true
