@@ -5,6 +5,12 @@ All notable changes are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-26
+
+### Fixed
+
+- Play on Spotify: it could answer that all was well when Spotify had not started the requested music and the previous one was still playing. It now checks that the song or album is the requested one, or that the track changed for a playlist, and otherwise says that it did not start.
+
 ## [1.5.0] - 2026-12-26
 
 ### Added

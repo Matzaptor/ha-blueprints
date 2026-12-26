@@ -311,7 +311,7 @@ sequence:
       media_content_type: "{{ content_type }}"
       media_content_id: "{{ content_id }}"
     continue_on_error: true
-  - alias: Wait until it is on
+  - alias: Wait until the requested music is on
     repeat:
       sequence:
         - delay:
@@ -323,15 +323,28 @@ sequence:
       until:
         - condition: template
           value_template: >-
-            {{ repeat.index >= 7 or (is_state(player, 'playing') and (
-                 (kind == 'song' and state_attr(player, 'media_title') == hits[0].name)
-                 or (kind == 'album' and hits[0].name | lower in (state_attr(player, 'media_album_name') | default('', true)) | lower)
-                 or (kind in ['playlist', 'usual'] and (repeat.index >= 4 or state_attr(player, 'media_title') != before)))) }}
+            {% set title = state_attr(player, 'media_title') | default('', true) | string | lower %}
+            {% set album = state_attr(player, 'media_album_name') | default('', true) | string | lower %}
+            {% set wanted_name = hits[0].name | string | lower %}
+            {{ repeat.index >= 7 or (is_state(player, 'playing') and title != '' and (
+                 (kind == 'song' and (wanted_name in title or title in wanted_name))
+                 or (kind == 'album' and wanted_name in album)
+                 or (kind in ['playlist', 'usual'] and title != before | string | lower))) }}
   - alias: Report what is really playing
     variables:
       result: >-
         {% set there = target_device == '' or state_attr(player, 'source') == target_device %}
-        {{ {'ok': is_state(player, 'playing') and there,
+        {% set title = state_attr(player, 'media_title') | default('', true) | string | lower %}
+        {% set album = state_attr(player, 'media_album_name') | default('', true) | string | lower %}
+        {% set wanted_name = hits[0].name | string | lower %}
+        {# Spotify can accept a request and do nothing, leaving the previous music on: check what changed #}
+        {% set started = title != '' and (
+             (kind == 'song' and (wanted_name in title or title in wanted_name))
+             or (kind == 'album' and wanted_name in album)
+             or (kind in ['playlist', 'usual'] and title != before | string | lower)) %}
+        {% set ok = is_state(player, 'playing') and there and started %}
+        {{ {'ok': ok,
+            'error': none if ok else 'the requested music did not start',
             'playing': is_state(player, 'playing'),
             'device': state_attr(player, 'source'),
             'asked_device': target_device,
